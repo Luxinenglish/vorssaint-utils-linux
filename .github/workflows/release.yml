@@ -90,10 +90,11 @@ jobs:
           **Install:** on Debian or Ubuntu 24.04+, download the `.deb` and run
           `sudo apt install ./traykit_*_all.deb`. On other distributions, extract the
           tarball and run `packaging/install.sh`. On GNOME, the tray icon needs the
-          AppIndicator extension (preinstalled on Ubuntu).
+          AppIndicator extension (preinstalled on Ubuntu). The GNOME island ships in the
+          packages; enable it with `gnome-extensions enable traykit-island@luxinenglish.github.io`.
           NOTES
           sed -i 's/^          //' dist/notes.md
-          (cd dist && sha256sum ./*.deb ./*.tar.gz > SHA256SUMS)
+          (cd dist && sha256sum ./*.deb ./*.tar.gz ./*.zip > SHA256SUMS)
 
       - name: Smoke-test the .deb
         run: |
@@ -131,7 +132,7 @@ jobs:
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
           set -euo pipefail
-          FILES=(dist/*.deb dist/*.tar.gz dist/SHA256SUMS)
+          FILES=(dist/*.deb dist/*.tar.gz dist/*.zip dist/SHA256SUMS)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${FILES[@]}" --clobber
             gh release edit "$TAG" --notes-file dist/notes.md --title "Traykit $TAG"
