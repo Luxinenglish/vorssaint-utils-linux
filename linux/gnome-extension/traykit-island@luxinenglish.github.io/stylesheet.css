@@ -13,6 +13,7 @@
   padding: 3px 10px;
   spacing: 7px;
   min-height: 18px;
+  border: 1px solid #2c2c31;
   transition-duration: 200ms;
 }
 .traykit-island-pill.alert { padding: 3px 16px; spacing: 10px; }
@@ -39,8 +40,9 @@
   color: #f2f2f2;
 }
 .traykit-island-menu .popup-menu-arrow { width: 0; }
-.traykit-island-item, .traykit-island-item:hover, .traykit-island-item:focus {
-  padding: 0; background-color: transparent;
+.traykit-island-item, .traykit-island-item:hover, .traykit-island-item:focus,
+.traykit-island-item:insensitive {
+  padding: 0; background-color: transparent; color: #f2f2f2;
 }
 .traykit-island-card { spacing: 12px; padding: 8px; width: 380px; }
 

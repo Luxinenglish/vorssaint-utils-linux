@@ -89,6 +89,7 @@ class IslandButton extends PanelMenu.Button {
         this._buildPill();
         this._buildCard();
 
+        this.connect('destroy', () => this._cleanup());
         this.connect('scroll-event', (_a, event) => this._onScroll(event));
         this.menu.connect('open-state-changed', (_m, open) => this._onMenuOpen(open));
 
@@ -168,6 +169,8 @@ class IslandButton extends PanelMenu.Button {
     }
 
     _renderPill() {
+        if (this._destroyed)
+            return;
         if (this._alertSource)
             return; // an alert owns the pill until it times out
         this._pill.remove_style_class_name('alert');
@@ -216,6 +219,8 @@ class IslandButton extends PanelMenu.Button {
 
     /** Grow the pill for a moment to show a change. */
     _flash(iconName, text, fraction = null) {
+        if (this._destroyed)
+            return;
         if (this.menu.isOpen)
             return;
         this._alertSource = this._clearTimeout(this._alertSource);
@@ -349,7 +354,7 @@ class IslandButton extends PanelMenu.Button {
             b.connect('clicked', () => this._startTimer(minutes));
             timers.add_child(b);
         }
-        this._timerCancel = new St.Button({style_class: 'traykit-island-chip', child: icon('process-stop-symbolic', 14),
+        this._timerCancel = new St.Button({style_class: 'traykit-island-chip', child: icon('window-close-symbolic', 14),
             accessible_name: 'Cancel timer', visible: false});
         this._timerCancel.connect('clicked', () => this._stopTimer(false));
         timers.add_child(this._timerCancel);
@@ -394,6 +399,8 @@ class IslandButton extends PanelMenu.Button {
     }
 
     _renderCard() {
+        if (this._destroyed)
+            return;
         this._renderClock();
         const p = this._player;
         const hasMusic = Boolean(p?.meta.title);
@@ -439,6 +446,8 @@ class IslandButton extends PanelMenu.Button {
 
     // Music -------------------------------------------------------------------
     _onPlayer(current, changed) {
+        if (this._destroyed)
+            return;
         const previous = this._player;
         const prevTitle = this._lastTitle;
         this._player = current;
@@ -453,6 +462,8 @@ class IslandButton extends PanelMenu.Button {
     }
 
     _setArt(uri) {
+        if (this._destroyed)
+            return;
         this._artUri = uri;
         const style = uri ? `background-image: url("${uri}");` : '';
         this._art.style = style;
@@ -500,6 +511,8 @@ class IslandButton extends PanelMenu.Button {
 
     // Volume and microphone ---------------------------------------------------
     _bindSink() {
+        if (this._destroyed)
+            return;
         if (this._sink && this._sinkSignals)
             this._sinkSignals.forEach(id => this._sink.disconnect(id));
         this._sink = this._mixer.get_default_sink();
@@ -511,6 +524,8 @@ class IslandButton extends PanelMenu.Button {
     }
 
     _bindSource() {
+        if (this._destroyed)
+            return;
         if (this._source && this._sourceSignals)
             this._sourceSignals.forEach(id => this._source.disconnect(id));
         this._source = this._mixer.get_default_source();
@@ -540,6 +555,8 @@ class IslandButton extends PanelMenu.Button {
     }
 
     _renderVolume() {
+        if (this._destroyed)
+            return;
         const f = this._volumeFraction();
         this._sliderChanging = true;
         this._slider.value = Math.min(1, f);
@@ -549,6 +566,8 @@ class IslandButton extends PanelMenu.Button {
     }
 
     _onVolume() {
+        if (this._destroyed)
+            return;
         if (this.menu.isOpen) {
             this._renderVolume();
             return;
@@ -604,6 +623,8 @@ class IslandButton extends PanelMenu.Button {
     }
 
     _onBattery(announce) {
+        if (this._destroyed)
+            return;
         const get = name => this._upower.get_cached_property(name)?.unpack();
         if (!get('IsPresent')) {
             this._battery.text = '';
@@ -652,6 +673,8 @@ class IslandButton extends PanelMenu.Button {
     }
 
     _renderTimer() {
+        if (this._destroyed)
+            return;
         const left = this._timerEnd ? this._timerEnd - GLib.get_monotonic_time() : 0;
         this._timerLabel.text = left > 0 ? `Timer · ${formatTime(left)}` : 'Timer';
         this._timerCancel.visible = left > 0;
@@ -755,7 +778,10 @@ class IslandButton extends PanelMenu.Button {
             });
     }
 
-    destroy() {
+    _cleanup() {
+        if (this._destroyed)
+            return;
+        this._destroyed = true;
         for (const id of this._sources)
             GLib.source_remove(id);
         this._sources.clear();
@@ -772,7 +798,6 @@ class IslandButton extends PanelMenu.Button {
         this._mpris?.destroy();
         this._mpris = null;
         this._soup?.abort();
-        super.destroy();
     }
 });
 

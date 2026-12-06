@@ -1,0 +1,6 @@
+{
+  "uuid": "traykit-island-test@local",
+  "name": "Traykit Island test driver",
+  "description": "Only for tools/island-headless.sh: drives the island and saves screenshots.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"]
+}
