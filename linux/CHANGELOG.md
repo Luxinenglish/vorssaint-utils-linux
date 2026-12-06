@@ -19,3 +19,6 @@ and has a dated entry below.
 - Port manager, process killer, cache and trash cleaner, URL tracker remover.
 - Features hub with presets, settings export and import.
 - `traykit` command line for shortcuts and scripts, `.deb` and tarball packages.
+- Traykit Island, a GNOME Shell extension ported from the macOS notch: now playing with
+  artwork, equalizer and controls, volume, microphone and charger alerts, timers, keep
+  awake and recent copies. Traykit exposes a D-Bus interface for it.

@@ -30,8 +30,39 @@ presets (Essentials, Developer, Everything).
 The tray menu gives quick access to keep awake, the next audio output, microphone
 mute, link cleaning, recent copies and snippets.
 
-Not ported (they depend on macOS internals): Dock previews, the notch, window
-snapping, the app switcher, Finder extensions, fan control, Homebrew.
+## Dynamic island (GNOME)
+
+The macOS notch becomes **Traykit Island**, a GNOME Shell extension that puts a
+black pill in the middle of the top bar:
+
+- **Compact:** the track playing with its artwork and a live equalizer, a running
+  timer, and indicators for keep awake and a muted microphone. Scroll on it to
+  change the volume.
+- **Alerts:** it grows for a moment to show the volume, a new track, the charger
+  being plugged in or out, a microphone being muted, or a timer that ends.
+- **Expanded (click):** time and battery, the player with artwork, progress and
+  controls (any MPRIS player: Spotify, Firefox, VLC, Rhythmbox…), the volume
+  slider, quick toggles (keep awake, mic, next output, clean link, open Traykit),
+  timers of 1 to 25 minutes, and your last three copies.
+
+Music, volume, microphone, battery and timers work on their own. Keep awake,
+output switching, link cleaning and recent copies need the Traykit app running
+(`traykit tray`); the island talks to it over D-Bus.
+
+The `.deb` and `install.sh` install the extension. On Wayland, log out and back in
+once so GNOME Shell sees it, then:
+
+```sh
+gnome-extensions enable traykit-island@luxinenglish.github.io
+```
+
+The release also has a `.shell-extension.zip` for `gnome-extensions install`.
+GNOME Shell 45 to 50 are supported. On other desktops, the tray icon covers the
+same controls.
+
+Not ported (they depend on macOS internals): Dock previews, window snapping, the
+app switcher, Finder extensions, fan control, Homebrew, and the island's
+calendar, lyrics, camera and AI-agent sections.
 
 ## Install
 
@@ -93,13 +124,18 @@ pipx run ruff check .
 ./packaging/build-deb.sh              # dist/traykit_<version>_all.deb
 ```
 
+`tools/island-headless.sh OUTDIR` loads the island in a headless GNOME Shell with
+its own HOME and D-Bus, plays a fake track, and saves screenshots of the pill, an
+alert, a timer and the expanded card (`tests/test_island.py` runs it).
+
 The GUI test (`tests/test_gui.py`) opens every page and the tray menu with
 `tools/headless.sh`: a virtual GTK Broadway display and a private D-Bus session,
 so nothing appears on your desktop. `tools/headless.sh python3 tests/gui_smoke.py OUTDIR`
 also saves a screenshot of each page.
 
 Layout: `src/traykit/core` (settings, features, URL rules), `src/traykit/services`
-(everything that talks to the system, no GTK), `src/traykit/ui` (window, pages, tray).
+(everything that talks to the system, no GTK), `src/traykit/ui` (window, pages, tray,
+D-Bus interface), `gnome-extension/` (the island).
 
 ## Releasing
 
