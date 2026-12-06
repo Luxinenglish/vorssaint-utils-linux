@@ -1,3 +1,9 @@
+> [!NOTE]
+> **This fork adds a Linux edition, [Traykit](linux/README.md)**, in the [`linux/`](linux/) folder:
+> per-app volume, system monitor, clipboard history, keep awake, ports and more behind one tray icon,
+> rewritten in Python with GTK 4. It is unofficial and not affiliated with Vorssaint.
+> Everything below describes the original macOS app, whose sources remain in `Sources/`.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-dark.svg">
