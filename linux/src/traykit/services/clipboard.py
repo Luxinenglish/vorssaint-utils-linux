@@ -95,11 +95,17 @@ class History:
 
 # Reading and writing the system clipboard ------------------------------
 def backend() -> str | None:
+    """Prefer xclip, which also works through XWayland, over wl-clipboard.
+
+    On GNOME, wl-paste has to take focus with a hidden window to read, which
+    flickers once per poll; XWayland's clipboard is kept in sync by the
+    compositor and can be read silently.
+    """
     import os
-    if os.environ.get("WAYLAND_DISPLAY") and runner.available("wl-copy"):
-        return "wayland"
     if os.environ.get("DISPLAY") and runner.available("xclip"):
         return "x11"
+    if os.environ.get("WAYLAND_DISPLAY") and runner.available("wl-copy"):
+        return "wayland"
     return None
 
 
