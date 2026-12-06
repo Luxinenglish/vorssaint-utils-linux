@@ -22,6 +22,7 @@ for arg in "$@"; do
 done
 
 APP_ID=io.github.luxinenglish.Traykit
+ISLAND=traykit-island@luxinenglish.github.io
 LIB="$PREFIX/lib/traykit"
 SHARE="$PREFIX/share"
 
@@ -31,7 +32,9 @@ if [[ $UNINSTALL == 1 ]]; then
     "$SHARE/icons/hicolor/scalable/apps/$APP_ID.svg" \
     "$SHARE/icons/hicolor/symbolic/apps/traykit-symbolic.svg" \
     "$SHARE/metainfo/$APP_ID.metainfo.xml" \
+    "$SHARE/gnome-shell/extensions/$ISLAND/"* \
     "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$APP_ID.desktop"
+  rmdir "$SHARE/gnome-shell/extensions/$ISLAND" 2>/dev/null || true
   echo "Traykit removed from $PREFIX (your settings in ~/.config/traykit are kept)."
   exit 0
 fi
@@ -65,6 +68,8 @@ sed "s|^Exec=traykit|Exec=$PREFIX/bin/traykit|" packaging/$APP_ID.desktop > "$SH
 install -m 644 src/traykit/data/$APP_ID.svg "$SHARE/icons/hicolor/scalable/apps/"
 install -m 644 src/traykit/data/traykit-symbolic.svg "$SHARE/icons/hicolor/symbolic/apps/"
 install -m 644 packaging/$APP_ID.metainfo.xml "$SHARE/metainfo/"
+install -d "$SHARE/gnome-shell/extensions/$ISLAND"
+install -m 644 gnome-extension/$ISLAND/* "$SHARE/gnome-shell/extensions/$ISLAND/"
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$SHARE/applications" || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$SHARE/icons/hicolor" || true
 
@@ -74,3 +79,6 @@ if [[ $AUTOSTART == 1 ]]; then
     > "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$APP_ID.desktop"
 fi
 echo "Traykit installed in $PREFIX. Start it from the app menu or run: traykit"
+if command -v gnome-shell >/dev/null; then
+  echo "GNOME island: log out and back in once, then run: gnome-extensions enable $ISLAND"
+fi

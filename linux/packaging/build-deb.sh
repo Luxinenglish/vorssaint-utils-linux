@@ -25,7 +25,8 @@ Priority: optional
 Architecture: all
 Installed-Size: $SIZE
 Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.4), pulseaudio-utils, iproute2, systemd
-Recommends: xclip | wl-clipboard, gnome-shell-extension-appindicator
+Recommends: xclip | wl-clipboard
+Suggests: gnome-shell-extension-appindicator
 Maintainer: Traykit contributors <noreply@github.com>
 Homepage: https://github.com/Luxinenglish/vorssaint-utils-linux
 Description: Linux utilities behind one tray icon

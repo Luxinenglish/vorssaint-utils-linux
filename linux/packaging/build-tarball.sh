@@ -6,5 +6,9 @@ VERSION="$(python3 -c 'import sys; sys.path.insert(0, "src"); import traykit; pr
 mkdir -p dist
 NAME="traykit-$VERSION"
 tar --exclude=__pycache__ --exclude='*.egg-info' --transform "s|^|$NAME/|" \
-  -czf "dist/$NAME.tar.gz" README.md pyproject.toml src packaging tools
+  -czf "dist/$NAME.tar.gz" README.md CHANGELOG.md pyproject.toml src packaging tools gnome-extension
 echo "dist/$NAME.tar.gz"
+# A zip in the layout extensions.gnome.org and `gnome-extensions install` expect.
+(cd gnome-extension/traykit-island@luxinenglish.github.io && \
+  zip -q -r -X "../../dist/traykit-island@luxinenglish.github.io.shell-extension.zip" .)
+echo "dist/traykit-island@luxinenglish.github.io.shell-extension.zip"
