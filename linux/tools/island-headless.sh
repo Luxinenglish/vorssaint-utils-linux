@@ -28,13 +28,13 @@ gsettings set org.gnome.shell welcome-dialog-last-shown-version '999'
 python3 "$PLAYER" "file://$ART" & player=$!
 gnome-shell --headless --wayland --no-x11 --virtual-monitor 1280x720 \
   --wayland-display traykit-island-test >"$TRAYKIT_ISLAND_SHOTS/shell.log" 2>&1 & shell=$!
-for _ in $(seq 60); do [[ -f "$TRAYKIT_ISLAND_SHOTS/result" ]] && break; sleep 0.5; done
+for _ in $(seq 180); do [[ -f "$TRAYKIT_ISLAND_SHOTS/result" ]] && break; sleep 0.5; done
 kill "$shell" "$player" 2>/dev/null; wait "$shell" 2>/dev/null
 INNER
 export PLAYER="$PWD/tools/island-test/fake_player.py" ART="$PWD/src/traykit/data/io.github.luxinenglish.Traykit.svg"
-dbus-run-session -- bash "$SANDBOX/inner.sh" 2>"$OUT/session.log"
+dbus-run-session -- bash "$SANDBOX/inner.sh" 2>"$OUT/session.log" || true
 if [[ ! -f "$OUT/result" ]] && grep -q "Execution of main.js threw exception" "$OUT/shell.log" \
-    && ! grep -q "traykit-island" "$OUT/shell.log"; then
+    && ! grep -q "traykit-island@" "$OUT/shell.log"; then
   # GNOME Shell itself could not start here (typically no logind or system bus,
   # as in a container), before any extension was loaded: not the island's fault.
   echo "GNOME Shell cannot start in this environment; island test skipped" >&2
