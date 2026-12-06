@@ -1,0 +1,21 @@
+# Traykit changelog
+
+All notable changes to the Linux edition. Versions follow [Semantic Versioning](https://semver.org).
+A release is cut by pushing a tag `vX.Y.Z` whose version matches `traykit.__version__`
+and has a dated entry below.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-06
+
+### Added
+- First Linux edition, rewritten in Python with GTK 4 and libadwaita.
+- Tray icon over StatusNotifierItem, with keep awake, audio output switching,
+  microphone mute, link cleaning, recent copies and snippets in its menu.
+- Volume mixer: per-app volume with boost, mute, and routing to another output (PipeWire or PulseAudio).
+- System monitor: CPU with per-core load, memory, network, temperatures, disks and battery.
+- Clipboard history with pins, search and secret filtering; text snippets with placeholders.
+- Keep awake on systemd inhibitor locks, with a timer.
+- Port manager, process killer, cache and trash cleaner, URL tracker remover.
+- Features hub with presets, settings export and import.
+- `traykit` command line for shortcuts and scripts, `.deb` and tarball packages.
