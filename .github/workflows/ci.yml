@@ -104,7 +104,15 @@ jobs:
           gnome-shell --version
 
       - name: Load the island in a headless shell
-        run: tools/island-headless.sh "$RUNNER_TEMP/island"
+        run: |
+          set +e
+          tools/island-headless.sh "$RUNNER_TEMP/island"
+          rc=$?
+          if [[ $rc == 77 ]]; then
+            echo "::warning::GNOME Shell could not start on this runner; island not tested"
+            exit 0
+          fi
+          exit $rc
 
       - name: Upload island screenshots
         if: always()

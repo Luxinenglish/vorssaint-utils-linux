@@ -33,6 +33,13 @@ kill "$shell" "$player" 2>/dev/null; wait "$shell" 2>/dev/null
 INNER
 export PLAYER="$PWD/tools/island-test/fake_player.py" ART="$PWD/src/traykit/data/io.github.luxinenglish.Traykit.svg"
 dbus-run-session -- bash "$SANDBOX/inner.sh" 2>"$OUT/session.log"
+if [[ ! -f "$OUT/result" ]] && grep -q "Execution of main.js threw exception" "$OUT/shell.log" \
+    && ! grep -q "traykit-island" "$OUT/shell.log"; then
+  # GNOME Shell itself could not start here (typically no logind or system bus,
+  # as in a container), before any extension was loaded: not the island's fault.
+  echo "GNOME Shell cannot start in this environment; island test skipped" >&2
+  exit 77
+fi
 cat "$OUT/result" 2>/dev/null || { echo "no result; see $OUT/shell.log" >&2; exit 1; }
 echo
 if grep -E "JS ERROR|Gjs-CRITICAL|traykit-island@" "$OUT/shell.log" | grep -v "Using Wayland"; then

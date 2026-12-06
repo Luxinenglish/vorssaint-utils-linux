@@ -25,8 +25,8 @@ from traykit.core import features, urlclean  # noqa: E402
 from traykit.services import clipboard  # noqa: E402
 from traykit.services.runner import CommandError  # noqa: E402
 from traykit.ui import sni  # noqa: E402
-from traykit.ui.dbus_service import IslandService  # noqa: E402
 from traykit.ui.context import Context  # noqa: E402
+from traykit.ui.dbus_service import IslandService  # noqa: E402
 from traykit.ui.pages import PAGES, FeaturesPage  # noqa: E402
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
