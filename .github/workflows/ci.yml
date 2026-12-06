@@ -55,6 +55,5 @@ jobs:
 
       - name: Package DMG
         run: ./Tools/make-dmg.sh
-
       - name: Unit tests
         run: ./build.sh --test
