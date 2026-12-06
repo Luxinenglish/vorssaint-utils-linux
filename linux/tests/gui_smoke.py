@@ -23,6 +23,7 @@ from traykit.ui.app import Gtk  # noqa: E402
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 errors: list[str] = []
 registered: list[str] = []
+island_replies: list = []
 WATCHER_XML = """<node><interface name="org.kde.StatusNotifierWatcher">
 <method name="RegisterStatusNotifierItem"><arg type="s" direction="in"/></method>
 </interface></node>"""
@@ -75,7 +76,20 @@ class Smoke(A.TraykitApp):
             GLib.timeout_add(700, lambda: (shoot(self.window, key), step()) and False)
             return False
         GLib.timeout_add(500, step)
+        self._ask_island()
         return 0
+
+    def _ask_island(self):
+        """Call the island D-Bus interface as the GNOME Shell extension would."""
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+        def done(conn, result):
+            try:
+                island_replies.append(conn.call_finish(result).unpack()[0])
+            except GLib.Error as exc:
+                errors.append(f"island D-Bus call failed: {exc.message}")
+        bus.call(A.APP_ID, "/io/github/luxinenglish/Traykit", "io.github.luxinenglish.Traykit.Island",
+                 "RecentCopies", GLib.Variant("(i)", (5,)), None, Gio.DBusCallFlags.NONE, 3000, None, done)
 
 
 def hook(t, v, tb):
@@ -90,5 +104,7 @@ fake_watcher()
 Smoke().run(["traykit"])
 if not registered:
     errors.append("tray icon never registered")
-print(f"gui smoke: {len(errors)} error(s), tray registered as {registered}")
+if not island_replies or not island_replies[0] or "example.com" not in island_replies[0][0]:
+    errors.append(f"island RecentCopies returned {island_replies}")
+print(f"gui smoke: {len(errors)} error(s), tray registered as {registered}, island said {island_replies}")
 sys.exit(1 if errors else 0)

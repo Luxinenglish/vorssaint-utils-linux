@@ -25,6 +25,7 @@ from traykit.core import features, urlclean  # noqa: E402
 from traykit.services import clipboard  # noqa: E402
 from traykit.services.runner import CommandError  # noqa: E402
 from traykit.ui import sni  # noqa: E402
+from traykit.ui.dbus_service import IslandService  # noqa: E402
 from traykit.ui.context import Context  # noqa: E402
 from traykit.ui.pages import PAGES, FeaturesPage  # noqa: E402
 
@@ -172,6 +173,7 @@ class TraykitApp(Adw.Application):
         self.window: Window | None = None
         self.tray: sni.TrayIcon | None = None
         self.watcher: clipboard.PollingWatcher | None = None
+        self.island: IslandService | None = None
 
     # Lifecycle ---------------------------------------------------------
     def do_startup(self):
@@ -195,6 +197,10 @@ class TraykitApp(Adw.Application):
             self.tray = None
         self._update_tray()
         self._sync_watcher()
+        connection = self.get_dbus_connection()
+        if connection is not None:
+            self.island = IslandService(self)
+            self.island.register(connection)
         GLib.timeout_add_seconds(30, self._periodic)
 
     def do_command_line(self, command_line):
@@ -205,6 +211,8 @@ class TraykitApp(Adw.Application):
         return 0
 
     def do_shutdown(self):
+        if self.island:
+            self.island.unregister()
         if self.ctx:
             self.ctx.keepawake.stop()
         if self.watcher:
