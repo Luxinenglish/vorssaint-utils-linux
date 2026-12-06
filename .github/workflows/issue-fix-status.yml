@@ -73,7 +73,7 @@ name: Issue fix status
 # Both labels and both comments are addressed to the person who filed the
 # report, and most of them are not developers. Nothing in what they read says
 # `main`, a commit, or a merge: the change is in the development build, and it
-# is not on their Mac until a release says it is.
+# is not on their computer until a release says it is.
 #
 # Everything below runs through `gh`, which is preinstalled on the runners,
 # rather than through `actions/github-script`. The repository only allows
@@ -184,11 +184,11 @@ jobs:
             cat > comment.md <<COMMENT
           A fix for this was added in #$PR_NUMBER and will be included in a future release.
 
-          Nothing has changed on your Mac yet, and your issue is not considered fixed. When the release is available, you'll get a comment on this issue with the version to install. After that, you'll have two weeks to let us know if it solved the problem.
+          Nothing has changed on your computer yet, and your issue is not considered fixed. When the release is available, you'll get a comment on this issue with the version to install. After that, you'll have two weeks to let us know if it solved the problem.
 
           If it only fixes part of the issue, tell us what still doesn't work. A report can include multiple problems, and we need to know which ones remain.
 
-          <!-- vorssaint-fix-status sha=$MERGE_SHA pr=$PR_NUMBER -->
+          <!-- traykit-fix-status sha=$MERGE_SHA pr=$PR_NUMBER -->
           COMMENT
             gh issue comment "$number" --body-file comment.md
             echo "#$number: labelled $PENDING_LABEL ($MERGE_SHA)"
@@ -241,7 +241,7 @@ jobs:
           # Said once. An edit to the description fires this again, and a second
           # copy of the same comment is noise on somebody else's branch.
           if gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments" --jq '.[].body' \
-               | grep -q "vorssaint-fix-status hint=.*form=closing"; then
+               | grep -q "traykit-fix-status hint=.*form=closing"; then
             echo "#$PR_NUMBER has been told already"
             exit 0
           fi
@@ -282,7 +282,7 @@ jobs:
 
           # Expanded heredocs below: keep the text free of backticks and `$`.
           cat > head.md <<COMMENT
-          This closes its issue with a keyword, and that keyword takes the report away from the person who filed it. GitHub closes the issue the moment this merges, before the fix is on anyone's Mac, and the fix-status bot then skips it, because it only speaks to open issues. Every merged pull request here that used one ended that way: the reporter was never told which release carried the fix, and never got to say whether it worked.
+          This closes its issue with a keyword, and that keyword takes the report away from the person who filed it. GitHub closes the issue the moment this merges, before the fix is on anyone's computer, and the fix-status bot then skips it, because it only speaks to open issues. Every merged pull request here that used one ended that way: the reporter was never told which release carried the fix, and never got to say whether it worked.
 
           Use the plain reference form instead — the word Refs, one line each:
 
@@ -291,7 +291,7 @@ jobs:
 
           The issue then stays open, gets labelled, and its reporter is asked to confirm on the release that actually carries the fix. It closes two weeks later if nobody says otherwise, so nothing stays open forever either.
 
-          <!-- vorssaint-fix-status hint=$numbers form=closing -->
+          <!-- traykit-fix-status hint=$numbers form=closing -->
           COMMENT
 
           cat head.md lines.md tail.md > comment.md
@@ -368,20 +368,20 @@ jobs:
           that is, and it still stands after this release.
 
           Could you update and say where that leaves you? The half that landed may be the
-          half you needed. If it is not, say what still happens on your Mac and the issue
+          half you needed. If it is not, say what still happens on your computer and the issue
           goes back for another look.
 
           If nothing arrives in two weeks the issue will be closed as it stands, including
           the part that is still open. A comment reopens it at any point after that.
 
-          <!-- vorssaint-fix-status confirm=$TAG half=true -->
+          <!-- traykit-fix-status confirm=$TAG half=true -->
           COMMENT
             else
               cat > comment.md <<COMMENT
           The fix for this is out now, in **$version**.
 
           @$login, could you update to that version and say whether it fixed things
-          on your Mac? We cannot tell from here — yours is the setup that found this.
+          on your computer? We cannot tell from here — yours is the setup that found this.
 
           Please say **how much of it is fixed**, not only whether it is. If part of what you
           reported still happens, or something related turned up, say so here and the issue goes
@@ -390,7 +390,7 @@ jobs:
           If nothing arrives in two weeks the issue will be closed as it stands, and a comment
           reopens it at any point after that.
 
-          <!-- vorssaint-fix-status confirm=$TAG -->
+          <!-- traykit-fix-status confirm=$TAG -->
           COMMENT
             fi
             gh issue comment "$number" --body-file comment.md
@@ -431,7 +431,7 @@ jobs:
             # put it there; the only thing the hand-applied ones lack is the
             # question, so this writes it rather than closing on a silence the
             # reporter was never told about.
-            ask=$(jq -c '[.[] | select(.body | test("vorssaint-fix-status confirm="))] | last' <<<"$comments")
+            ask=$(jq -c '[.[] | select(.body | test("traykit-fix-status confirm="))] | last' <<<"$comments")
             if [ "$ask" = null ]; then
               # Which release: the newest stable one. That is what the label
               # claims and the only build the reporter can go and get.
@@ -448,7 +448,7 @@ jobs:
           The fix for this is in **$version**.
 
           @$login, could you update to that version and say whether it fixed things
-          on your Mac? We cannot tell from here — yours is the setup that found this.
+          on your computer? We cannot tell from here — yours is the setup that found this.
 
           Please say **how much of it is fixed**, not only whether it is. If part of what you
           reported still happens, or something related turned up, say so here and the issue goes
@@ -457,7 +457,7 @@ jobs:
           If nothing arrives in two weeks the issue will be closed as it stands, and a comment
           reopens it at any point after that.
 
-          <!-- vorssaint-fix-status confirm=$TAG -->
+          <!-- traykit-fix-status confirm=$TAG -->
           COMMENT
               gh issue comment "$number" --body-file comment.md
               echo "#$number: labelled by hand, asked about $version, two weeks start now"
