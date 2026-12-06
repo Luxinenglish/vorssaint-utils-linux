@@ -50,7 +50,7 @@ class SnippetsPage(Page):
             self.rows.append(row)
 
     def _copy(self, snippet):
-        current = clipboard.read_text() or "" if "{clipboard}" in snippet.text else ""
+        current = (clipboard.read_text() or "") if "{clipboard}" in snippet.text else ""
         self.ctx.copy(snippets.expand(snippet.text, clipboard=current), f"“{snippet.title}” copied")
 
     def _remove(self, snippet_id):
