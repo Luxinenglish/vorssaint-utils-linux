@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--selftest", action="store_true", help="run built-in checks and exit")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("window", help="open the main window")
-    sub.add_parser("tray", help="run only the tray icon")
+    sub.add_parser("tray", help="start in the background with only the tray icon")
     mon = sub.add_parser("monitor", help="print system metrics")
     mon.add_argument("--json", action="store_true")
     mix = sub.add_parser("mixer", help="per-app volume")
@@ -152,8 +152,10 @@ def main(argv: list[str] | None = None) -> int:
         _os.execvp("systemd-inhibit", ["systemd-inhibit", "--what=idle:sleep" if args.mode != "idle"
                                        else "--what=idle", "--who=Traykit", "--why=Keep awake",
                                        "sleep", "infinity"])
-    if args.command == "tray":
-        from traykit.ui.tray import run_tray
-        return run_tray()
-    from traykit.ui.app import run_app
-    return run_app(start_tray=args.command is None)
+    try:
+        from traykit.ui.app import run_app
+    except (ImportError, ValueError) as exc:
+        print(f"traykit: the graphical interface needs GTK 4, libadwaita and PyGObject ({exc})",
+              file=sys.stderr)
+        return 2
+    return run_app(show_window=args.command != "tray")
