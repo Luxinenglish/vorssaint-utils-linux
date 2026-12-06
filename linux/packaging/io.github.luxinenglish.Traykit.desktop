@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Traykit
+GenericName=System utilities
+Comment=Per-app volume, system monitor, clipboard history, keep awake and more
+Exec=traykit
+Icon=io.github.luxinenglish.Traykit
+Terminal=false
+Categories=Utility;System;Monitor;GTK;
+Keywords=volume;mixer;clipboard;monitor;ports;caffeine;awake;
+StartupNotify=true
+DBusActivatable=false
+X-GNOME-UsesNotifications=true

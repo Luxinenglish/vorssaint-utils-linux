@@ -32,7 +32,7 @@ class ProcessesPage(Page):
         clear(self.list_group, self.rows)
         for p in processes.top(procs, by=by, limit=20):
             row = Adw.ActionRow(title=GLib.markup_escape_text(p.name),
-                                subtitle=GLib.markup_escape_text(p.command[:120]))
+                                subtitle=GLib.markup_escape_text(p.command[:120]), subtitle_lines=1)
             row.add_suffix(Gtk.Label(label=f"{p.cpu_percent:.0f}%  ·  {sysmon.human_bytes(p.rss)}",
                                      css_classes=["numeric"]))
             if p.uid == os.getuid() and p.pid != os.getpid():

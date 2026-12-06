@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.luxinenglish.Traykit</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Traykit</name>
+  <summary>Linux utilities behind one tray icon</summary>
+  <description>
+    <p>
+      Per-app volume and output routing, a system monitor, clipboard history,
+      text snippets, keep awake, a port manager, a process killer, a cache
+      cleaner and a link tracker remover. Install only the features you use.
+    </p>
+    <p>
+      Traykit is an unofficial Linux port based on the GPL source code of
+      Vorssaint. It is not affiliated with or endorsed by the Vorssaint project.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.luxinenglish.Traykit.desktop</launchable>
+  <url type="homepage">https://github.com/Luxinenglish/vorssaint-utils-linux</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-06"/>
+  </releases>
+</component>

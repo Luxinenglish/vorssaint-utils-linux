@@ -112,8 +112,10 @@ def _props(item: MenuItem) -> dict[str, GLib.Variant]:
 class TrayIcon:
     """Publish an icon and a menu; `set_menu` replaces the menu at any time."""
 
-    def __init__(self, app_id: str, title: str, icon_name: str, on_activate: Callable[[], None]):
+    def __init__(self, app_id: str, title: str, icon_name: str, on_activate: Callable[[], None],
+                 icon_theme_path: str = ""):
         self.app_id, self.title, self.icon_name = app_id, title, icon_name
+        self.icon_theme_path = icon_theme_path
         self.on_activate = on_activate
         self.tooltip = title
         self._items: dict[int, MenuItem] = {}
@@ -203,7 +205,7 @@ class TrayIcon:
             "Title": GLib.Variant("s", self.title),
             "Status": GLib.Variant("s", "Active"),
             "IconName": GLib.Variant("s", self.icon_name),
-            "IconThemePath": GLib.Variant("s", ""),
+            "IconThemePath": GLib.Variant("s", self.icon_theme_path),
             "ToolTip": GLib.Variant("(sa(iiay)ss)", (self.icon_name, [], self.title, self.tooltip)),
             "ItemIsMenu": GLib.Variant("b", False),
             "Menu": GLib.Variant("o", MENU_PATH),

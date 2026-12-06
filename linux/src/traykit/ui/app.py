@@ -16,7 +16,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from traykit import APP_ID, APP_NAME, __version__  # noqa: E402
 from traykit.core import features, urlclean  # noqa: E402
@@ -26,7 +26,10 @@ from traykit.ui import sni  # noqa: E402
 from traykit.ui.context import Context  # noqa: E402
 from traykit.ui.pages import PAGES, FeaturesPage  # noqa: E402
 
-TRAY_ICON = "utilities-terminal-symbolic"
+from pathlib import Path  # noqa: E402
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+TRAY_ICON = "traykit-symbolic"
 TRAY_ICON_AWAKE = "weather-clear-symbolic"
 
 
@@ -173,6 +176,9 @@ class TraykitApp(Adw.Application):
     # Lifecycle ---------------------------------------------------------
     def do_startup(self):
         Adw.Application.do_startup(self)
+        display = Gdk.Display.get_default()
+        if display is not None:  # icons work before installation too
+            Gtk.IconTheme.get_for_display(display).add_search_path(str(DATA_DIR))
         self.ctx = Context()
         self.ctx.listeners.append(self._on_change)
         for name, cb in (("about", self._about), ("quit", lambda *_: self.quit())):
@@ -182,7 +188,7 @@ class TraykitApp(Adw.Application):
         self.set_accels_for_action("app.quit", ["<Control>q"])
         self.hold()  # stay alive in the tray when the window closes
         try:
-            self.tray = sni.TrayIcon(APP_ID, APP_NAME, TRAY_ICON, self.open_window)
+            self.tray = sni.TrayIcon(APP_ID, APP_NAME, TRAY_ICON, self.open_window, str(DATA_DIR))
             self.tray.start()
         except GLib.Error as exc:
             print(f"traykit: no tray icon: {exc.message}", file=sys.stderr)

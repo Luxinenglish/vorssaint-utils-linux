@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Traykit
+Comment=Start Traykit in the tray
+Exec=traykit tray
+Icon=io.github.luxinenglish.Traykit
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
