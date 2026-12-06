@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Command line entry point.
+
+`traykit` with no arguments opens the window and the tray icon. Subcommands
+make each feature usable from a terminal or a desktop keyboard shortcut.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from traykit import APP_NAME, __version__
+
+
+def _print_monitor(as_json: bool) -> int:
+    import time
+
+    from traykit.services import sysmon
+    mon = sysmon.Monitor()
+    time.sleep(0.5)
+    s = mon.sample()
+    if as_json:
+        print(json.dumps({
+            "cpu": s.cpu.get("cpu", 0.0), "load": s.load,
+            "memory": {"total": s.memory.total, "used": s.memory.used},
+            "temperatures": [t.__dict__ for t in s.temperatures],
+            "disks": [{"mount": d.mountpoint, "total": d.total, "used": d.used} for d in s.disks],
+            "batteries": [b.__dict__ for b in s.batteries],
+        }, indent=2))
+        return 0
+    hb = sysmon.human_bytes
+    print(f"CPU     {s.cpu.get('cpu', 0):5.1f}%   load {s.load[0]:.2f} {s.load[1]:.2f} {s.load[2]:.2f}")
+    print(f"Memory  {s.memory.percent:5.1f}%   {hb(s.memory.used)} of {hb(s.memory.total)}")
+    for t in s.temperatures[:8]:
+        print(f"Temp    {t.celsius:5.1f}°C  {t.chip} {t.label}")
+    for d in s.disks:
+        print(f"Disk    {d.percent:5.1f}%   {hb(d.used)} of {hb(d.total)}  {d.mountpoint}")
+    for b in s.batteries:
+        print(f"Battery {b.percent:5.1f}%   {b.status}")
+    return 0
+
+
+def _mixer(args) -> int:
+    from traykit.services.mixer import Mixer
+    m = Mixer()
+    if args.action == "list":
+        for d in m.outputs():
+            print(f"{'*' if d.is_default else ' '} output {d.volume:3d}% {d.description}")
+        for s in m.streams():
+            print(f"  [{s.index}] {s.volume:3d}%{' muted' if s.muted else ''} {s.app} {s.title}")
+    elif args.action == "set":
+        m.set_stream_volume(args.index, args.percent)
+    elif args.action == "next-output":
+        print(m.cycle_output() or "Only one output")
+    elif args.action == "mic-mute":
+        print("Microphones muted" if m.toggle_mic_mute() else "Microphones live")
+    return 0
+
+
+def _ports(_args) -> int:
+    from traykit.services import ports
+    for p in ports.listeners():
+        print(f"{p.protocol:4} {p.port:6} {p.address:20} {p.process or '?'} {p.pid or ''}")
+    return 0
+
+
+def _clean_url(args) -> int:
+    from traykit.core import urlclean
+    from traykit.core.settings import Settings
+    s = Settings()
+    rules = urlclean.rules_from(s.get("urlcleaner.global"), s.get("urlcleaner.sites"),
+                                s.get("urlcleaner.disabled"))
+    text = args.url
+    if text is None:
+        from traykit.services import clipboard
+        text = clipboard.read_text() or ""
+    result = urlclean.clean(text, rules)
+    if result is None:
+        print("Not a link", file=sys.stderr)
+        return 1
+    if args.url is None and result.removed:
+        from traykit.services import clipboard
+        clipboard.write_text(result.url)
+    print(result.url)
+    return 0
+
+
+def selftest() -> int:
+    """Exercise every non-graphical part; used by CI and packaging."""
+    from traykit.core import features, urlclean
+    from traykit.services import cleaner, processes, sysmon
+    failures = []
+
+    def check(name, cond):
+        print(f"{'ok  ' if cond else 'FAIL'} {name}")
+        if not cond:
+            failures.append(name)
+
+    check("feature catalog", len(features.CATALOG) >= 9 and all(
+        set(v) <= set(features.BY_KEY) for v in features.PRESETS.values()))
+    check("url cleaner", urlclean.clean("https://a.com/?utm_source=x&q=1").url == "https://a.com/?q=1")
+    snap = sysmon.Monitor().sample()
+    check("system monitor", snap.memory.total > 0 and "cpu" in snap.cpu)
+    check("process list", any(p.pid == os.getpid() for p in processes.list_processes()))
+    check("cleaner scan", isinstance(cleaner.scan(), list))
+    try:
+        import gi  # noqa: F401
+        check("PyGObject present", True)
+    except ImportError:
+        print("skip PyGObject not installed (graphical interface unavailable)")
+    print("selftest", "failed" if failures else "passed")
+    return 1 if failures else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="traykit", description=f"{APP_NAME} Linux utilities")
+    parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
+    parser.add_argument("--selftest", action="store_true", help="run built-in checks and exit")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("window", help="open the main window")
+    sub.add_parser("tray", help="run only the tray icon")
+    mon = sub.add_parser("monitor", help="print system metrics")
+    mon.add_argument("--json", action="store_true")
+    mix = sub.add_parser("mixer", help="per-app volume")
+    mix.add_argument("action", choices=["list", "set", "next-output", "mic-mute"])
+    mix.add_argument("index", type=int, nargs="?")
+    mix.add_argument("percent", type=int, nargs="?")
+    sub.add_parser("ports", help="list listening ports")
+    ka = sub.add_parser("keep-awake", help="block sleep until interrupted")
+    ka.add_argument("--mode", default="idle", choices=["idle", "system", "lid"])
+    cu = sub.add_parser("clean-url", help="strip trackers from a link (default: the clipboard)")
+    cu.add_argument("url", nargs="?")
+    args = parser.parse_args(argv)
+
+    if args.selftest:
+        return selftest()
+    if args.command == "monitor":
+        return _print_monitor(args.json)
+    if args.command == "mixer":
+        if args.action == "set" and (args.index is None or args.percent is None):
+            parser.error("mixer set needs INDEX and PERCENT")
+        return _mixer(args)
+    if args.command == "ports":
+        return _ports(args)
+    if args.command == "clean-url":
+        return _clean_url(args)
+    if args.command == "keep-awake":
+        import os as _os
+        _os.execvp("systemd-inhibit", ["systemd-inhibit", "--what=idle:sleep" if args.mode != "idle"
+                                       else "--what=idle", "--who=Traykit", "--why=Keep awake",
+                                       "sleep", "infinity"])
+    if args.command == "tray":
+        from traykit.ui.tray import run_tray
+        return run_tray()
+    from traykit.ui.app import run_app
+    return run_app(start_tray=args.command is None)
