@@ -4,6 +4,9 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Traykit</name>
+  <developer id="io.github.luxinenglish">
+    <name>Traykit contributors</name>
+  </developer>
   <summary>Linux utilities behind one tray icon</summary>
   <description>
     <p>

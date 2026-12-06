@@ -70,8 +70,7 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends desktop-file-utils appstream
           desktop-file-validate linux/packaging/io.github.luxinenglish.Traykit.desktop
-          appstreamcli validate --no-net --pedantic linux/packaging/io.github.luxinenglish.Traykit.metainfo.xml || \
-            appstreamcli validate --no-net linux/packaging/io.github.luxinenglish.Traykit.metainfo.xml
+          appstreamcli validate --no-net linux/packaging/io.github.luxinenglish.Traykit.metainfo.xml
 
       - name: Upload packages
         if: matrix.os == 'ubuntu-24.04'
