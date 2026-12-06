@@ -1,5 +1,5 @@
 name: "✨ Feature Request"
-description: Suggest a new feature or improvement for Vorssaint
+description: Suggest a new feature or improvement for Traykit (Linux edition)
 labels:
   - enhancement
 
@@ -7,12 +7,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Someone may have asked already.** [Enhancement Summary](https://github.com/vorssaint/vorssaint-utils/issues/838)
-        indexes every open request, sorted into what already shipped, what is
-        worth doing, and what has been ruled out and why.
-
-        A comment and a 👍 on the existing request carries further than a
-        second issue for the same thing, since the votes stay in one place.
+        **Someone may have asked already.** Search the open issues first: a 👍 and a
+        comment on an existing request carries further than a second issue.
 
   - type: textarea
     id: problem
@@ -28,7 +24,7 @@ body:
     attributes:
       label: Proposed Solution
       description: Describe the solution you'd like to see.
-      placeholder: It would be great if Vorssaint could...
+      placeholder: It would be great if Traykit could...
     validations:
       required: true
 
@@ -36,17 +32,17 @@ body:
     id: feature_area
     attributes:
       label: Feature Area
-      description: The same groups you see in Settings.
+      description: The groups you see in the Traykit sidebar.
       options:
-        - Essentials
-        - Utilities
+        - Tray icon or menu
         - Sound
-        - Energy and display
-        - Windows and Dock
-        - Mouse and keyboard
-        - Files
-        - App management
-        - App
+        - System monitor
+        - Clipboard and snippets
+        - Keep awake
+        - Developer tools (ports, processes)
+        - Cleaner
+        - URL cleaner
+        - New feature from the macOS version
         - Other
     validations:
       required: true

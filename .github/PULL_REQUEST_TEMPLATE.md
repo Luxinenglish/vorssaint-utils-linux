@@ -8,8 +8,8 @@ Mention partial fixes or dependencies on another PR.
 ## Verification
 
 List checks actually run and their results, plus anything you could not test.
-Include Mac, macOS, display or language details when relevant to the behavior.
-See the [contribution guide](https://github.com/vorssaint/vorssaint-utils/blob/main/CONTRIBUTING.md#validation) for available checks.
+Include distribution, desktop, Wayland/X11 or audio server details when relevant.
+For the Linux edition: `cd linux && python3 -m pytest && pipx run ruff check .`
 
 ## Related issues
 
