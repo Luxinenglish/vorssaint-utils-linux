@@ -80,3 +80,37 @@ jobs:
           path: linux/dist/
           if-no-files-found: error
           retention-days: 14
+
+  island:
+    name: GNOME Shell island (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # GNOME 46 on 24.04, and whatever ubuntu-latest ships.
+        os: [ubuntu-24.04, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install GNOME Shell
+        working-directory: .
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gnome-shell dbus-daemon dbus-x11 \
+            python3-gi python3-pytest gsettings-desktop-schemas adwaita-icon-theme
+          gnome-shell --version
+
+      - name: Load the island in a headless shell
+        run: tools/island-headless.sh "$RUNNER_TEMP/island"
+
+      - name: Upload island screenshots
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: island-${{ matrix.os }}
+          path: ${{ runner.temp }}/island/
+          if-no-files-found: warn
+          retention-days: 7
