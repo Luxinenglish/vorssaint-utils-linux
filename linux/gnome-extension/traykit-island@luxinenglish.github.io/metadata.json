@@ -1,0 +1,15 @@
+{
+  "uuid": "traykit-island@luxinenglish.github.io",
+  "name": "Traykit Island",
+  "description": "A dynamic island in the middle of the top bar: now playing with controls, volume and battery alerts, timers, keep awake, microphone mute and recent copies. Works on its own; Traykit adds keep awake, audio output switching and clipboard history.",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
+  "url": "https://github.com/Luxinenglish/vorssaint-utils-linux",
+  "version-name": "0.1.0"
+}
