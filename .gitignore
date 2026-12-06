@@ -24,3 +24,12 @@ CLAUDE.md
 *.xcodeproj
 xcuserdata/
 .swiftpm/
+
+# Linux edition
+.idea/
+linux/build/
+linux/dist/
+linux/**/*.egg-info/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
