@@ -33,13 +33,18 @@ class PortsPage(Page):
             return
         self._last = found
         clear(self.list_group, self.rows)
+        if not found:
+            row = Adw.ActionRow(title="Nothing is listening")
+            self.list_group.add(row)
+            self.rows.append(row)
         for p in found:
             scope = "this computer only" if p.is_local_only else "the network"
             row = Adw.ActionRow(title=f"{p.port}  ·  {GLib.markup_escape_text(p.process or 'unknown')}",
                                 subtitle=f"{p.protocol.upper()} on {p.address} · reachable from {scope}")
             if p.pid:
                 row.add_suffix(Gtk.Label(label=f"PID {p.pid}", css_classes=["dim-label"]))
-                if processes.read_process(p.pid) and processes.read_process(p.pid).uid == os.getuid():
+                owner = processes.read_process(p.pid)
+                if owner and owner.uid == os.getuid():
                     row.add_suffix(icon_button("process-stop-symbolic", "Stop this process", self._stop, p.pid))
             self.list_group.add(row)
             self.rows.append(row)

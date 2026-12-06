@@ -95,7 +95,7 @@ class MixerPage(Page):
             row.add_suffix(self._slider(st.volume, lambda v, i=st.index: m.set_stream_volume(i, v)))
             row.add_suffix(self._mute_button(st.muted, lambda on, i=st.index: m.set_stream_mute(i, on)))
             if len(outputs) > 1:
-                menu = Gtk.MenuButton(icon_name="audio-speakers-symbolic", valign=Gtk.Align.CENTER,
+                menu = Gtk.MenuButton(icon_name="audio-card-symbolic", valign=Gtk.Align.CENTER,
                                       tooltip_text="Send this app to another output")
                 menu.add_css_class("flat")
                 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -115,7 +115,7 @@ class MixerPage(Page):
         if default_in:
             row = Adw.ActionRow(title=default_in.description, subtitle="Default microphone")
             row.add_suffix(self._mute_button(default_in.muted,
-                                             lambda on: m.set_input_mute(default_in.name, on)))
+                                             lambda on: m.set_input_mute(default_in.name, on), mic=True))
             self.in_group.add(row)
             self.in_rows.append(row)
         mute_all = Adw.ActionRow(title="Mute every microphone")
@@ -123,13 +123,15 @@ class MixerPage(Page):
         self.in_group.add(mute_all)
         self.in_rows.append(mute_all)
 
-    def _mute_button(self, muted: bool, on_toggle) -> Gtk.ToggleButton:
-        b = Gtk.ToggleButton(icon_name="audio-volume-muted-symbolic" if muted else "audio-volume-high-symbolic",
+    def _mute_button(self, muted: bool, on_toggle, mic: bool = False) -> Gtk.ToggleButton:
+        on_icon, off_icon = (("microphone-sensitivity-muted-symbolic", "audio-input-microphone-symbolic")
+                             if mic else ("audio-volume-muted-symbolic", "audio-volume-high-symbolic"))
+        b = Gtk.ToggleButton(icon_name=on_icon if muted else off_icon,
                              active=muted, valign=Gtk.Align.CENTER, tooltip_text="Mute")
         b.add_css_class("flat")
 
         def toggled(btn):
-            btn.set_icon_name("audio-volume-muted-symbolic" if btn.get_active() else "audio-volume-high-symbolic")
+            btn.set_icon_name(on_icon if btn.get_active() else off_icon)
             self._safe(on_toggle, btn.get_active())
         b.connect("toggled", toggled)
         return b

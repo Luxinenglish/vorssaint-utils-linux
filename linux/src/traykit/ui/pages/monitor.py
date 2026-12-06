@@ -14,7 +14,8 @@ class Graph(Gtk.DrawingArea):
     """A small line graph of the last minute."""
 
     def __init__(self, maximum: float | None = 100.0):
-        super().__init__(content_height=48, content_width=220, valign=Gtk.Align.CENTER)
+        super().__init__(valign=Gtk.Align.CENTER)
+        self.set_size_request(240, 44)
         self.values: list[float] = []
         self.maximum = maximum
         self.set_draw_func(self._draw)
@@ -24,9 +25,12 @@ class Graph(Gtk.DrawingArea):
         self.queue_draw()
 
     def _draw(self, area, cr, width, height):
+        color = area.get_color()
+        cr.set_source_rgba(color.red, color.green, color.blue, 0.06)
+        cr.rectangle(0, 0, width, height)
+        cr.fill()
         if len(self.values) < 2:
             return
-        color = area.get_color()
         top = self.maximum or max(max(self.values), 1.0)
         step = width / (sysmon.Monitor.HISTORY - 1)
         x0 = width - step * (len(self.values) - 1)

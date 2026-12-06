@@ -39,6 +39,9 @@ def parse_ss(text: str) -> list[Listener]:
     seen = set()
     for line in text.splitlines():
         parts = line.split()
+        if parts and parts[0] in ("LISTEN", "UNCONN"):
+            # With a single socket type, ss leaves out the Netid column.
+            parts.insert(0, "tcp" if parts[0] == "LISTEN" else "udp")
         if len(parts) < 5:
             continue
         protocol, state = parts[0], parts[1]

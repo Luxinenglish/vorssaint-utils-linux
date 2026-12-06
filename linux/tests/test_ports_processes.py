@@ -28,6 +28,11 @@ def test_parse_ss():
     assert result[1].is_local_only and not result[2].is_local_only
 
 
+def test_parse_ss_without_netid_column():
+    text = 'LISTEN 0 511 127.0.0.1:41757 0.0.0.0:* users:(("node",pid=9,fd=43))\n'
+    assert ports.parse_ss(text) == [ports.Listener("tcp", "127.0.0.1", 41757, "node", 9)]
+
+
 def test_listeners_flags():
     seen = []
     ports.listeners(run=lambda a: seen.append(a) or "")

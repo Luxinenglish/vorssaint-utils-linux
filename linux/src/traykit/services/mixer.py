@@ -71,7 +71,7 @@ def parse_streams(text: str) -> list[Stream]:
         streams.append(Stream(
             index=int(item["index"]),
             app=app,
-            title=props.get("media.name", ""),
+            title="" if props.get("media.name") in (None, "(null)") else props["media.name"],
             icon=props.get("application.icon_name") or props.get("application.process.binary") or "",
             pid=int(pid) if str(pid).isdigit() else None,
             sink=int(item.get("sink", -1)),
