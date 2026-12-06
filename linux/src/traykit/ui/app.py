@@ -16,6 +16,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
+from pathlib import Path  # noqa: E402
+
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from traykit import APP_ID, APP_NAME, __version__  # noqa: E402
@@ -25,8 +27,6 @@ from traykit.services.runner import CommandError  # noqa: E402
 from traykit.ui import sni  # noqa: E402
 from traykit.ui.context import Context  # noqa: E402
 from traykit.ui.pages import PAGES, FeaturesPage  # noqa: E402
-
-from pathlib import Path  # noqa: E402
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 TRAY_ICON = "traykit-symbolic"

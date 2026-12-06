@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from __future__ import annotations
 
-
 from gi.repository import Adw, GLib, Gtk
 
 from traykit.services import sysmon
@@ -82,7 +81,7 @@ class MonitorPage(Page):
         rx = sum(r for r, _ in s.net_rates.values())
         tx = sum(t for _, t in s.net_rates.values())
         self.net_row.set_subtitle(f"↓ {hb(rx, '/s')}   ↑ {hb(tx, '/s')}")
-        self.net_graph.update([a + b for a, b in zip(s.history["rx"], s.history["tx"])])
+        self.net_graph.update([a + b for a, b in zip(s.history["rx"], s.history["tx"], strict=False)])
 
         clear(self.temp_group, self.temp_rows)
         hottest: dict[str, sysmon.Sensor] = {}
