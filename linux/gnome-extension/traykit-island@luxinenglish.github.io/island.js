@@ -36,6 +36,8 @@ const TRAYKIT_IFACE = 'io.github.luxinenglish.Traykit.Island';
 const ALERT_MS = 1800;
 const MESSAGE_MS = 4500;
 const BUBBLE_LINGER_MS = 1500;
+// The bubble is the island's motion: it plays even with GNOME's animations off.
+const ALWAYS = {animationRequired: true};
 
 // Anything on the session bus (the Traykit MCP server, a script) can post a
 // message to the island: it grows to show it, and the card keeps it with the
@@ -984,17 +986,17 @@ class IslandButton extends PanelMenu.Button {
         if (bubble.visible && !this._bubbleHiding) {
             // Already down: swap the words with a quick cross-fade and a soft nudge.
             row.remove_all_transitions();
-            row.ease({opacity: 0, translation_y: -3, duration: 110, mode: Clutter.AnimationMode.EASE_IN_QUAD,
+            row.ease({opacity: 0, translation_y: -3, duration: 110, mode: Clutter.AnimationMode.EASE_IN_QUAD, ...ALWAYS,
                 onComplete: () => {
                     fill();
                     this._placeBubble(true);
                     row.translation_y = 4;
                     row.ease({opacity: 255, translation_y: 0, duration: 240,
-                        mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+                        mode: Clutter.AnimationMode.EASE_OUT_CUBIC, ...ALWAYS});
                 }});
-            bubble.ease({scale_x: 1.025, scale_y: 1.025, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            bubble.ease({scale_x: 1.025, scale_y: 1.025, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD, ...ALWAYS,
                 onComplete: () => bubble.ease({scale_x: 1, scale_y: 1, duration: 380,
-                    mode: Clutter.AnimationMode.EASE_OUT_BACK})});
+                    mode: Clutter.AnimationMode.EASE_OUT_BACK, ...ALWAYS})});
         } else {
             // Grow out of the pill: narrow and flat at first, then open down to full size.
             this._bubbleHiding = false;
@@ -1006,11 +1008,11 @@ class IslandButton extends PanelMenu.Button {
             const folded = this._bubbleFolded();
             bubble.set({opacity: 0, ...folded});
             row.set({opacity: 0, translation_y: -6});
-            bubble.ease({opacity: 255, duration: 180, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            bubble.ease({opacity: 255, duration: 180, mode: Clutter.AnimationMode.EASE_OUT_QUAD, ...ALWAYS});
             bubble.ease({scale_x: 1, scale_y: 1, translation_y: 0, duration: 520,
-                mode: Clutter.AnimationMode.EASE_OUT_EXPO});
+                mode: Clutter.AnimationMode.EASE_OUT_EXPO, ...ALWAYS});
             row.ease({opacity: 255, translation_y: 0, delay: 140, duration: 320,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC, ...ALWAYS});
             this._bumpPill();
         }
         this._armBubble(MESSAGE_MS);
@@ -1037,7 +1039,7 @@ class IslandButton extends PanelMenu.Button {
         const bx = Math.max(monitor.x + 8, Math.min(left, monitor.x + monitor.width - width - 8));
         const by = Math.round(y + this.height + 6);
         if (animate)
-            bubble.ease({x: bx, y: by, duration: 240, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+            bubble.ease({x: bx, y: by, duration: 240, mode: Clutter.AnimationMode.EASE_OUT_CUBIC, ...ALWAYS});
         else
             bubble.set_position(bx, by);
     }
@@ -1056,9 +1058,9 @@ class IslandButton extends PanelMenu.Button {
         pill.set_pivot_point(0.5, 0.5);
         pill.remove_transition('scale-x');
         pill.remove_transition('scale-y');
-        pill.ease({scale_x: 1.06, scale_y: 1.06, duration: 140, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        pill.ease({scale_x: 1.06, scale_y: 1.06, duration: 140, mode: Clutter.AnimationMode.EASE_OUT_QUAD, ...ALWAYS,
             onComplete: () => pill.ease({scale_x: 1, scale_y: 1, duration: 420,
-                mode: Clutter.AnimationMode.EASE_OUT_BACK})});
+                mode: Clutter.AnimationMode.EASE_OUT_BACK, ...ALWAYS})});
     }
 
     _hideBubble(now) {
@@ -1080,9 +1082,9 @@ class IslandButton extends PanelMenu.Button {
         }
         // Fold back up into the pill: the words go first, then the bubble.
         this._bubbleHiding = true;
-        row.ease({opacity: 0, translation_y: -4, duration: 140, mode: Clutter.AnimationMode.EASE_IN_QUAD});
-        bubble.ease({opacity: 0, delay: 120, duration: 220, mode: Clutter.AnimationMode.EASE_IN_QUAD});
-        bubble.ease({...this._bubbleFolded(), duration: 360, mode: Clutter.AnimationMode.EASE_IN_OUT_CUBIC,
+        row.ease({opacity: 0, translation_y: -4, duration: 140, mode: Clutter.AnimationMode.EASE_IN_QUAD, ...ALWAYS});
+        bubble.ease({opacity: 0, delay: 120, duration: 220, mode: Clutter.AnimationMode.EASE_IN_QUAD, ...ALWAYS});
+        bubble.ease({...this._bubbleFolded(), duration: 360, mode: Clutter.AnimationMode.EASE_IN_OUT_CUBIC, ...ALWAYS,
             onComplete: () => {
                 if (this._bubbleHiding)
                     reset();
