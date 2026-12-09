@@ -417,7 +417,7 @@ class IslandButton extends PanelMenu.Button {
         const vol = new St.BoxLayout({style_class: 'traykit-island-section traykit-island-volume'});
         this._volIcon = new St.Button({style_class: 'traykit-island-round small', child: icon('audio-volume-high-symbolic'),
             accessible_name: 'Mute'});
-        this._volIcon.connect('clicked', () => this._sink?.change_is_muted(!this._sink.is_muted));
+        this._volIcon.connect('clicked', () => this._toggleMute());
         this._slider = new Slider(0);
         this._slider.x_expand = true;
         this._sliderChanging = false;
@@ -622,6 +622,7 @@ class IslandButton extends PanelMenu.Button {
         if (this._sink && this._sinkSignals)
             this._sinkSignals.forEach(id => this._sink.disconnect(id));
         this._sink = this._mixer.get_default_sink();
+        this._osdVolume = null;
         this._sinkSignals = this._sink ? [
             this._sink.connect('notify::volume', () => this._onVolume()),
             this._sink.connect('notify::is-muted', () => this._onVolume()),
@@ -649,12 +650,28 @@ class IslandButton extends PanelMenu.Button {
     _volumeFraction() {
         if (!this._sink)
             return 0;
+        if (this._osdVolume)
+            return this._osdVolume.level;
         return this._sink.volume / this._mixer.get_vol_max_norm();
+    }
+
+    _isMuted() {
+        return this._osdVolume ? this._osdVolume.muted : Boolean(this._sink?.is_muted);
+    }
+
+    _toggleMute() {
+        if (!this._sink)
+            return;
+        const level = this._volumeFraction(), muted = !this._isMuted();
+        this._sink.change_is_muted(muted);
+        if (this._osdVolume)
+            this._osdVolume = {level, muted};
+        this._renderVolume();
     }
 
     _volumeIcon() {
         const f = this._volumeFraction();
-        if (!this._sink || this._sink.is_muted || f <= 0)
+        if (!this._sink || this._isMuted() || f <= 0)
             return 'audio-volume-muted-symbolic';
         return f < 0.34 ? 'audio-volume-low-symbolic' : f < 0.67 ? 'audio-volume-medium-symbolic'
             : 'audio-volume-high-symbolic';
@@ -674,11 +691,28 @@ class IslandButton extends PanelMenu.Button {
     _onVolume() {
         if (this._destroyed)
             return;
+        this._osdVolume = null; // a real change from the sound server: trust it again
+        this._showVolume();
+    }
+
+    /**
+     * GNOME shows its volume popup (the volume keys): take the level from it.
+     * Some outputs, Bluetooth headsets with their own volume among them, change
+     * without the sound server telling anyone, so the mixer alone goes stale.
+     */
+    onVolumeOsd(level, muted) {
+        if (this._destroyed || !this._sink)
+            return;
+        this._osdVolume = {level: Math.max(0, level), muted};
+        this._showVolume();
+    }
+
+    _showVolume() {
         if (this.menu.isOpen) {
             this._renderVolume();
             return;
         }
-        const f = this._sink?.is_muted ? 0 : this._volumeFraction();
+        const f = this._isMuted() ? 0 : this._volumeFraction();
         this._flash(this._volumeIcon(), `${Math.round(f * 100)}%`, f);
     }
 
@@ -686,8 +720,10 @@ class IslandButton extends PanelMenu.Button {
         if (this._sliderChanging || !this._sink)
             return;
         const max = this._mixer.get_vol_max_norm();
+        const muted = this._isMuted();
+        this._osdVolume = null;
         this._sink.volume = Math.round(this._slider.value * max);
-        if (this._sink.is_muted && this._slider.value > 0)
+        if (muted && this._slider.value > 0)
             this._sink.change_is_muted(false);
         this._sink.push_volume();
         this._volLabel.text = `${Math.round(this._slider.value * 100)}%`;
@@ -709,6 +745,7 @@ class IslandButton extends PanelMenu.Button {
             return Clutter.EVENT_PROPAGATE;
         const max = this._mixer.get_vol_max_norm();
         const value = Math.max(0, Math.min(1, this._volumeFraction() + delta));
+        this._osdVolume = null;
         this._sink.volume = Math.round(value * max);
         this._sink.push_volume();
         return Clutter.EVENT_STOP;
@@ -1192,6 +1229,16 @@ export class Island {
             Main.panel.addToStatusArea(this._ext.uuid, this._button, 1, 'center');
         }
         // Super+V and the clock's shortcut open the island instead of GNOME's menu.
+        // The volume keys: GNOME's popup carries the level, even when the mixer misses it.
+        const osd = Main.osdWindowManager;
+        this._showOsdWindow = osd._showOsdWindow;
+        const island = this;
+        osd._showOsdWindow = function (monitorIndex, icon, label, level, maxLevel) {
+            const name = icon?.to_string?.() ?? '';
+            if (name.includes('audio-volume') && typeof level === 'number')
+                island._button?.onVolumeOsd(level, name.includes('muted'));
+            return island._showOsdWindow.call(this, monitorIndex, icon, label, level, maxLevel);
+        };
         this._toggleCalendar = Main.panel.toggleCalendar;
         Main.panel.toggleCalendar = () => this._button?.menu.toggle();
 
@@ -1230,6 +1277,10 @@ export class Island {
         if (Object.hasOwn(Main.messageTray, 'bannerBlocked')) {
             delete Main.messageTray.bannerBlocked;
             Main.messageTray.bannerBlocked = false;
+        }
+        if (this._showOsdWindow) {
+            Main.osdWindowManager._showOsdWindow = this._showOsdWindow;
+            this._showOsdWindow = null;
         }
         if (this._toggleCalendar) {
             Main.panel.toggleCalendar = this._toggleCalendar;

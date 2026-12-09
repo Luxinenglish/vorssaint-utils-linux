@@ -99,6 +99,27 @@ export default class TestDriver extends Extension {
         pointer.notify_absolute_motion(now(), 5, 400);
         await wait(500);
 
+        // The volume keys: GNOME's popup carries the level, the island follows it
+        // even when the mixer heard nothing (Bluetooth headsets).
+        {
+            const realSink = island._sink;
+            // No sound server in a headless shell: a stand-in output that never hears a change.
+            island._sink ??= {volume: 0, is_muted: false, change_is_muted() {}, push_volume() {}};
+            Main.osdWindowManager.showAll(new Gio.ThemedIcon({name: 'audio-volume-medium-symbolic'}),
+                null, 0.37, 1);
+            await wait(300);
+            if (island._pillLabel.text !== '37%')
+                throw new Error(`volume keys: the island shows ${island._pillLabel.text}, not 37%`);
+            island.menu.open();
+            await wait(300);
+            if (island._volLabel.text !== '37%')
+                throw new Error(`volume keys: the card shows ${island._volLabel.text}, not 37%`);
+            island.menu.close();
+            await wait(300);
+            island._sink = realSink;
+            island._osdVolume = null;
+        }
+
         // A message over D-Bus grows the pill, then shows in the card with
         // GNOME's own notifications.
         const backups = new MessageTray.Source({title: 'Backups', iconName: 'drive-harddisk-symbolic'});
