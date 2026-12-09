@@ -39,7 +39,8 @@ def activity(track: dict | None, now: float | None = None) -> dict | None:
     title = _text(track.get("title"))
     if not title:
         return None
-    act: dict = {"type": 2, "status_display_type": 2, "details": title}  # 2: "Listening to", shows the title
+    # "Listening to <title>": the activity takes the track's name instead of the Discord application's.
+    act: dict = {"type": 2, "name": title, "status_display_type": 0, "details": title}
     artist = _text(track.get("artist"))
     if artist:
         act["state"] = artist

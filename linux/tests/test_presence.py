@@ -9,6 +9,7 @@ TRACK = {"player": "deezer", "title": "Remontada", "artist": "Bigflo & Oli", "al
 def test_activity_listening():
     act = presence.activity(TRACK, now=1000.0)
     assert act["type"] == 2 and act["details"] == "Remontada" and act["state"] == "Bigflo & Oli"
+    assert act["name"] == "Remontada" and act["status_display_type"] == 0  # "Listening to Remontada"
     assert act["timestamps"] == {"start": 1_000_000 - 30_000, "end": 1_000_000 - 30_000 + 260_000}
     assert act["assets"] == {"large_image": TRACK["art"], "large_text": "La cour des grands"}
     assert act["buttons"] == [{"label": "Listen on Deezer", "url": "https://www.deezer.com/track/1"}]
