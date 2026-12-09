@@ -22,6 +22,21 @@ for arg in "$@"; do
 done
 
 APP_ID=io.github.luxinenglish.Traykit
+restart_island() {
+  # Turn the island off and on; check it really came back, and try once more if not.
+  local try
+  for try in 1 2; do
+    gnome-extensions disable "$1" || true
+    sleep 1
+    gnome-extensions enable "$1" || true
+    sleep 1
+    if gnome-extensions info "$1" 2>/dev/null | grep -q "State: ACTIVE"; then
+      return 0
+    fi
+  done
+  echo "The island did not come back on; run: gnome-extensions enable $1" >&2
+  return 1
+}
 ISLAND=traykit-island@luxinenglish.github.io
 LIB="$PREFIX/lib/traykit"
 SHARE="$PREFIX/share"
@@ -83,7 +98,7 @@ if command -v gnome-shell >/dev/null; then
   # A shell that already runs the island picks up the new code when the
   # extension is turned off and on; no need to log out.
   if [[ $PREFIX == "$HOME/.local" ]] && gnome-extensions info "$ISLAND" 2>/dev/null | grep -q "State: ACTIVE"; then
-    gnome-extensions disable "$ISLAND" && gnome-extensions enable "$ISLAND" && echo "GNOME island reloaded."
+    restart_island "$ISLAND" && echo "GNOME island reloaded." || true
   else
     echo "GNOME island: log out and back in once, then run: gnome-extensions enable $ISLAND"
   fi
