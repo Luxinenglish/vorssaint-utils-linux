@@ -109,6 +109,43 @@ class IslandButton extends PanelMenu.Button {
         this._renderPill();
     }
 
+    /**
+     * Take GNOME's clock into the pill, so the clock and the island are one
+     * centred shape. Clicking the time still opens the calendar and the
+     * notifications; clicking the rest of the pill opens the island.
+     */
+    adoptClock(container) {
+        this._clockSlot = container;
+        container.add_style_class_name('traykit-island-clock-slot');
+        this._pill.insert_child_at_index(container, 0);
+        this._pill.add_style_class_name('has-clock');
+        this._renderPill();
+    }
+
+    /** Give the clock back before the pill goes away. */
+    releaseClock() {
+        const container = this._clockSlot;
+        this._clockSlot = null;
+        if (container && container.get_parent() === this._pill) {
+            this._pill.remove_child(container);
+            container.remove_style_class_name('traykit-island-clock-slot');
+        }
+        this._pill.remove_style_class_name('has-clock');
+        return container;
+    }
+
+    vfunc_event(event) {
+        // A click on the clock belongs to the calendar: do not open the card too.
+        const type = event.type();
+        if (this._clockSlot && (type === Clutter.EventType.BUTTON_PRESS ||
+            type === Clutter.EventType.TOUCH_BEGIN)) {
+            const target = global.stage.get_event_actor?.(event) ?? event.get_source?.();
+            if (target && this._clockSlot.contains(target))
+                return Clutter.EVENT_PROPAGATE;
+        }
+        return super.vfunc_event(event);
+    }
+
     // Helpers -----------------------------------------------------------------
     _connect(obj, signal, callback) {
         const id = obj.connect(signal, callback);
@@ -196,7 +233,7 @@ class IslandButton extends PanelMenu.Button {
         this._timerIcon.visible = timerLeft > 0;
         this._awakeIcon.visible = this._traykitProp('KeepAwake');
         this._micIcon.visible = Boolean(this._source?.is_muted);
-        this._dot.visible = !this._pillLabel.visible && !this._eq.visible && !this._awakeIcon.visible &&
+        this._dot.visible = !this._clockSlot && !this._pillLabel.visible && !this._eq.visible && !this._awakeIcon.visible &&
             !this._micIcon.visible && !this._pillIcon.visible;
         this._animateEq(Boolean(playing));
     }
@@ -804,10 +841,29 @@ class IslandButton extends PanelMenu.Button {
 export default class TraykitIslandExtension extends Extension {
     enable() {
         this._button = new IslandButton(this);
-        Main.panel.addToStatusArea(this.uuid, this._button, 1, 'center');
+        const clock = Main.panel.statusArea.dateMenu?.container;
+        const parent = clock?.get_parent();
+        if (parent) {
+            this._clockParent = parent;
+            this._clockIndex = parent.get_children().indexOf(clock);
+            Main.panel.addToStatusArea(this.uuid, this._button, Math.max(this._clockIndex, 0), 'center');
+            parent.remove_child(clock);
+            this._button.adoptClock(clock);
+        } else {
+            Main.panel.addToStatusArea(this.uuid, this._button, 1, 'center');
+        }
     }
 
     disable() {
+        // The clock lives inside the pill: put it back first, or it would be
+        // destroyed with the island.
+        const clock = this._button?.releaseClock();
+        if (clock && !clock.get_parent()) {
+            const parent = this._clockParent ?? Main.panel._centerBox;
+            const index = Math.min(this._clockIndex ?? 0, parent.get_n_children());
+            parent.insert_child_at_index(clock, Math.max(index, 0));
+        }
+        this._clockParent = null;
         this._button?.destroy();
         this._button = null;
     }

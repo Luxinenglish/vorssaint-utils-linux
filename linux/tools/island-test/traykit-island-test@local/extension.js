@@ -59,6 +59,35 @@ export default class TestDriver extends Extension {
         await shot('4-card');
         island.menu.close();
         island._stopTimer(false);
+        await wait(800);
+
+        // The clock sits inside the pill, and the pill is centred on the screen.
+        const clock = Main.panel.statusArea.dateMenu.container;
+        if (!island._pill.contains(clock))
+            throw new Error('the clock is not inside the island');
+        const [x] = island.get_transformed_position();
+        const middle = x + island.width / 2;
+        const screen = global.stage.width / 2;
+        if (Math.abs(middle - screen) > 4)
+            throw new Error(`island centred at ${middle}, screen middle is ${screen}`);
+        Main.panel.statusArea.dateMenu.menu.open();
+        await wait(1500);
+        await shot('5-calendar');
+        if (island.menu.isOpen)
+            throw new Error('a click on the clock opened the island too');
+        Main.panel.statusArea.dateMenu.menu.close();
+        await wait(500);
+
+        // Turning the island off gives the clock back to the top bar.
+        const uuid = 'traykit-island@luxinenglish.github.io';
+        Main.extensionManager.disableExtension(uuid);
+        await wait(800);
+        if (clock.get_parent() !== Main.panel._centerBox)
+            throw new Error('the clock did not go back to the top bar');
+        Main.extensionManager.enableExtension(uuid);
+        await wait(800);
+        if (!Main.panel.statusArea[uuid]?._pill.contains(clock))
+            throw new Error('the clock did not come back into the island');
         write('result', 'OK');
     }
 
