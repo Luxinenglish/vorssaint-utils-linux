@@ -657,6 +657,7 @@ class IslandButton extends PanelMenu.Button {
         this._player = current;
         this._lastTitle = current?.meta.title ?? '';
         this._loadArt(current?.meta.artUrl ?? '');
+        this._reportTrack();
         if (current && current === changed && current.playing && this._lastTitle && this._lastTitle !== prevTitle &&
             previous !== undefined)
             this._flash('emblem-music-symbolic', [current.meta.title, current.meta.artist].filter(Boolean).join(' — '));
@@ -986,13 +987,52 @@ class IslandButton extends PanelMenu.Button {
                         this._renderCard();
                 });
                 this._connect(this._traykit, 'notify::g-name-owner', () => {
+                    this._reportedTrack = null; // a new Traykit: tell it what plays
+                    this._reportTrack();
                     this._renderPill();
                     if (this.menu.isOpen)
                         this._renderCard();
                 });
                 this._lastMode = this._activeMode()?.id ?? '';
+                this._reportTrack();
                 this._renderPill();
             });
+    }
+
+    // Music for Traykit (its Discord music status) ------------------------------
+    /** Tell Traykit what plays; players in a sandbox (Deezer's snap) only answer GNOME Shell. */
+    _reportTrack() {
+        if (this._destroyed || !this._traykit?.g_name_owner)
+            return;
+        const p = this._player;
+        const key = p ? [p.identity, p.meta.trackId, p.meta.title, p.meta.artist, p.playing].join('\u0001') : '';
+        if (key === this._reportedTrack)
+            return;
+        this._reportedTrack = key;
+        const send = position => {
+            if (this._destroyed || !this._traykit?.g_name_owner)
+                return;
+            const track = p ? {
+                player: new GLib.Variant('s', p.identity), title: new GLib.Variant('s', p.meta.title),
+                artist: new GLib.Variant('s', p.meta.artist), album: new GLib.Variant('s', p.meta.album),
+                art: new GLib.Variant('s', p.meta.artUrl), url: new GLib.Variant('s', p.meta.url),
+                length: new GLib.Variant('x', Math.max(0, Math.round(p.meta.length))),
+                position: new GLib.Variant('x', Math.max(0, Math.round(position))),
+                playing: new GLib.Variant('b', p.playing),
+            } : {title: new GLib.Variant('s', '')};
+            this._traykit.call('NowPlaying', new GLib.Variant('(a{sv})', [track]), Gio.DBusCallFlags.NONE,
+                3000, null, (proxy, res) => {
+                    try {
+                        proxy.call_finish(res);
+                    } catch (e) {
+                        this._reportedTrack = null; // an older Traykit, or busy: try with the next change
+                    }
+                });
+        };
+        if (p?.playing && p.proxy)
+            p.position(send);
+        else
+            send(0);
     }
 
     // Modes -------------------------------------------------------------------

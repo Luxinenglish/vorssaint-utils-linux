@@ -26,6 +26,7 @@ presets (Essentials, Developer, Everything).
 | Process killer | Heaviest processes by memory or CPU, quit or force quit | `/proc` |
 | Cleaner | Thumbnails, trash, pip/npm/yarn/cargo/go/gradle and browser caches | |
 | URL cleaner | Remove tracking parameters (`utm_*`, `fbclid`, YouTube `si`…), automatically on copy if you want | ported from Vorssaint |
+| Discord music status | The music the island sees (Deezer, Spotify…) as "Listening to" on Discord, with cover, time and a link; paused clears it | Discord's local RPC |
 | Modes | Work, Focus, Night…: choose what drops down from the island (everything, chosen apps, nothing) and keep the computer awake; switch them in one click in the island or the tray | |
 
 The tray menu gives quick access to keep awake, the next audio output, microphone

@@ -26,6 +26,9 @@ XML = f"""
     <!-- JSON: active (a mode id or empty) and modes (id, name, icon, notifications, apps, keep_awake) -->
     <property name="Modes" type="s" access="read"/>
     <method name="SetMode"><arg type="s" direction="in" name="id"/></method>
+    <!-- The island's current track: player, title, artist, album, art, url (s),
+         length, position (x, microseconds), playing (b). An empty title: nothing plays. -->
+    <method name="NowPlaying"><arg type="a{{sv}}" direction="in" name="track"/></method>
     <method name="SetKeepAwake"><arg type="b" direction="in"/></method>
     <method name="ToggleMicMute"><arg type="b" direction="out"/></method>
     <method name="NextOutput"><arg type="s" direction="out"/></method>
@@ -130,11 +133,19 @@ class IslandService:
                 (mode_id,) = params.unpack()
                 ctx.set_mode(mode_id)
                 inv.return_value(None)
+            elif method == "NowPlaying":
+                (track,) = params.unpack()
+                ctx.now_playing = track if track.get("title") else None
+                if ctx.presence:
+                    ctx.presence.update(ctx.now_playing)
+                ctx.notify("now-playing")
+                inv.return_value(None)
             elif method == "ReloadSettings":
                 ctx.settings.reload()
                 ctx.notify("modes")
                 ctx.notify("features")
                 ctx.notify("discord-settings")
+                ctx.notify("presence")
                 inv.return_value(None)
             else:
                 inv.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)

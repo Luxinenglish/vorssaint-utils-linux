@@ -13,6 +13,7 @@ and has a dated entry below.
 - `tools/island-reload.sh`: run a changed island without logging out.
 - App notifications drop down in the island's bubble; GNOME's banners stay off while it runs.
 - Discord filter: messages from chosen people and servers (by ID) reach the island, through Discord's local RPC.
+- Discord music status: the track the island sees shows as "Listening to" on Discord (cover, time, link).
 - Modes: made in Traykit (window, tray or `traykit mode`), switched from buttons in the island; each decides what
   drops down and can keep the computer awake.
 - The island's motion: the bubble and the card grow out of the pill and fold back into it.

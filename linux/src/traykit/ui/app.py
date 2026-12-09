@@ -198,6 +198,7 @@ class TraykitApp(Adw.Application):
         self._update_tray()
         self._sync_watcher()
         self._sync_discord()
+        self._sync_presence()
         connection = self.get_dbus_connection()
         if connection is not None:
             self.island = IslandService(self)
@@ -220,6 +221,8 @@ class TraykitApp(Adw.Application):
             self.watcher.stop()
         if self.ctx and self.ctx.discord:
             self.ctx.discord.stop()
+        if self.ctx and self.ctx.presence:
+            self.ctx.presence.stop()  # clears the status on Discord
         if self.tray:
             self.tray.stop()
         Adw.Application.do_shutdown(self)
@@ -253,6 +256,21 @@ class TraykitApp(Adw.Application):
         elif not want and self.ctx.discord.running:
             self.ctx.discord.stop()
 
+    def _sync_presence(self) -> None:
+        """Run the music status while its feature is on and a Discord application is set."""
+        from traykit.services import discord, presence
+        s = self.ctx.settings
+        client = str(s.get("discord.client_id") or "")
+        players = [str(p) for p in s.get("presence.players") or []]
+        want = s.is_installed("presence") and discord.valid_id(client)
+        p = self.ctx.presence
+        if p and (not want or p.client_id != client or p.players != players):
+            p.stop()
+            self.ctx.presence = p = None
+        if want and not p:
+            self.ctx.presence = presence.Presence(client, players)
+            self.ctx.presence.update(self.ctx.now_playing)
+
     def _on_discord(self, message, icon: str) -> bool:
         from traykit.services import island
         try:
@@ -285,6 +303,8 @@ class TraykitApp(Adw.Application):
             self._sync_watcher()
         if what in ("features", "discord-settings"):
             self._sync_discord()
+        if what in ("features", "discord-settings", "presence"):
+            self._sync_presence()
 
     # Tray menu -------------------------------------------------------
     def _update_tray(self) -> None:

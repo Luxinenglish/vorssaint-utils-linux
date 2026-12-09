@@ -24,6 +24,7 @@ DEFAULTS: dict[str, Any] = {
     "discord": {"client_id": "", "redirect_uri": "", "users": [], "guilds": [], "show_others": False,
                 "sound": True},
     "modes": {"list": [], "active": ""},
+    "presence": {"players": ["deezer"]},
 }
 
 

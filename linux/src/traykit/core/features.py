@@ -36,6 +36,8 @@ CATALOG: tuple[Feature, ...] = (
             "edit-clear-symbolic"),
     Feature("discord", "Discord filter", "Only the Discord messages from the people and servers you pick, "
             "in the island.", "user-available-symbolic"),
+    Feature("presence", "Discord music status", "Show the music you play (Deezer…) as \"Listening to\" "
+            "on Discord.", "audio-x-generic-symbolic"),
     Feature("modes", "Modes", "Work, Focus, Night…: choose what reaches the island, switch in one click.",
             "view-paged-symbolic"),
 )

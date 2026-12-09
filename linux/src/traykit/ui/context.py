@@ -22,6 +22,8 @@ class Context:
         self.listeners: list[Callable[[str], None]] = []
         self.discord = None  # services.discord.Connector, set by the app
         self._mode_awake = False  # keep awake was started by the active mode
+        self.presence = None  # services.presence.Presence, set by the app
+        self.now_playing: dict | None = None  # the track the island last reported
 
     def set_mode(self, mode_id: str) -> dict | None:
         """Turn a mode on ("" turns the active one off). Returns the mode now on."""

@@ -20,6 +20,7 @@ function unpackMeta(variant) {
         artUrl: meta['mpris:artUrl'] ?? '',
         length: Number(meta['mpris:length'] ?? 0),   // microseconds
         trackId: String(meta['mpris:trackid'] ?? ''),
+        url: String(meta['xesam:url'] ?? ''),
     };
 }
 

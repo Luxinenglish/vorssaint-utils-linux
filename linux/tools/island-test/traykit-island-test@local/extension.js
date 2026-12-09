@@ -14,6 +14,7 @@ const FAKE_TRAYKIT = `<node>
     <property name="Features" type="as" access="read"/>
     <property name="Modes" type="s" access="read"/>
     <method name="SetMode"><arg type="s" direction="in" name="id"/></method>
+    <method name="NowPlaying"><arg type="a{sv}" direction="in" name="track"/></method>
   </interface>
 </node>`;
 
@@ -233,6 +234,9 @@ export default class TestDriver extends Extension {
             get Modes() {
                 return JSON.stringify(state);
             },
+            NowPlaying(track) {
+                state.track = Object.fromEntries(Object.entries(track).map(([k, v]) => [k, v.deepUnpack()]));
+            },
             SetMode(id) {
                 state.active = id;
                 fake.emit_property_changed('Modes', new GLib.Variant('s', JSON.stringify(state)));
@@ -244,6 +248,9 @@ export default class TestDriver extends Extension {
         await wait(1500);
         island.menu.open();
         await wait(900);
+        // The track reaches Traykit, for its Discord music status.
+        if (state.track?.title !== 'Midnight City' || state.track?.artist !== 'M83' || !state.track?.length)
+            throw new Error(`the island told Traykit: ${JSON.stringify(state.track)}`);
         const buttons = island._modesRow.get_children();
         if (!island._modesRow.visible || buttons.length !== 2)
             throw new Error(`modes in the card: ${island._modesRow.visible}, ${buttons.length} buttons`);
