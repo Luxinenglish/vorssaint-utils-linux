@@ -35,6 +35,7 @@ const TRAYKIT_PATH = '/io/github/luxinenglish/Traykit';
 const TRAYKIT_IFACE = 'io.github.luxinenglish.Traykit.Island';
 const ALERT_MS = 1800;
 const MESSAGE_MS = 4500;
+const BUBBLE_LINGER_MS = 1500;
 
 // Anything on the session bus (the Traykit MCP server, a script) can post a
 // message to the island: it grows to show it, and the card keeps it with the
@@ -928,7 +929,7 @@ class IslandButton extends PanelMenu.Button {
             return; // the card lists it already
         if (!this._bubble) {
             this._bubble = new St.Button({style_class: 'traykit-island-bubble', reactive: true,
-                can_focus: false, visible: false});
+                can_focus: false, track_hover: true, visible: false});
             const row = new St.BoxLayout({style_class: 'traykit-island-bubble-row'});
             this._bubbleIcon = new St.Icon({icon_size: 22, style_class: 'traykit-island-bubble-icon',
                 y_align: Clutter.ActorAlign.START});
@@ -943,7 +944,9 @@ class IslandButton extends PanelMenu.Button {
             text.add_child(this._bubbleBody);
             row.add_child(this._bubbleIcon);
             row.add_child(text);
+            this._bubbleRow = row;
             this._bubble.set_child(row);
+            this._bubble.set_pivot_point(0.5, 0);
             this._bubble.connect('clicked', () => {
                 const action = this._bubbleAction;
                 this._hideBubble(true);
@@ -952,56 +955,138 @@ class IslandButton extends PanelMenu.Button {
                 else
                     this.menu.open();
             });
+            // Under the pointer the bubble stays; it leaves a moment after the pointer does.
+            this._bubble.connect('notify::hover', () => {
+                if (this._bubbleHiding)
+                    return;
+                this._bubbleSource = this._clearTimeout(this._bubbleSource);
+                if (!this._bubble.hover)
+                    this._armBubble(BUBBLE_LINGER_MS);
+            });
             Main.layoutManager.addTopChrome(this._bubble);
         }
-        this._bubble.style_class = `traykit-island-bubble ${KIND_ICONS[kind] || kind === 'app' ? kind : 'info'}`;
-        this._bubbleAction = onClick;
-        if (gicon) {
-            this._bubbleIcon.gicon = gicon;
-            this._bubbleIcon.icon_size = 32;
-        } else {
-            this._bubbleIcon.icon_name = iconName;
-            this._bubbleIcon.icon_size = 22;
-        }
-        this._bubbleTitle.text = title;
-        this._bubbleBody.text = body;
-        this._bubbleBody.visible = Boolean(body);
+        const fill = () => {
+            this._bubble.style_class = `traykit-island-bubble ${KIND_ICONS[kind] || kind === 'app' ? kind : 'info'}`;
+            this._bubbleAction = onClick;
+            if (gicon) {
+                this._bubbleIcon.gicon = gicon;
+                this._bubbleIcon.icon_size = 32;
+            } else {
+                this._bubbleIcon.icon_name = iconName;
+                this._bubbleIcon.icon_size = 22;
+            }
+            this._bubbleTitle.text = title;
+            this._bubbleBody.text = body;
+            this._bubbleBody.visible = Boolean(body);
+        };
 
-        const bubble = this._bubble;
-        bubble.remove_all_transitions();
-        bubble.show();
-        const [, width] = bubble.get_preferred_width(-1);
-        const [x, y] = this.get_transformed_position();
-        const monitor = Main.layoutManager.primaryMonitor;
-        const left = Math.round(x + this.width / 2 - width / 2);
-        bubble.set_position(Math.max(monitor.x + 8, Math.min(left, monitor.x + monitor.width - width - 8)),
-            Math.round(y + this.height + 6));
-        bubble.opacity = 0;
-        bubble.translation_y = -12;
-        bubble.set_pivot_point(0.5, 0);
-        bubble.scale_x = bubble.scale_y = 0.92;
-        bubble.ease({opacity: 255, translation_y: 0, scale_x: 1, scale_y: 1, duration: 260,
-            mode: Clutter.AnimationMode.EASE_OUT_BACK});
+        const bubble = this._bubble, row = this._bubbleRow;
+        if (bubble.visible && !this._bubbleHiding) {
+            // Already down: swap the words with a quick cross-fade and a soft nudge.
+            row.remove_all_transitions();
+            row.ease({opacity: 0, translation_y: -3, duration: 110, mode: Clutter.AnimationMode.EASE_IN_QUAD,
+                onComplete: () => {
+                    fill();
+                    this._placeBubble(true);
+                    row.translation_y = 4;
+                    row.ease({opacity: 255, translation_y: 0, duration: 240,
+                        mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+                }});
+            bubble.ease({scale_x: 1.025, scale_y: 1.025, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => bubble.ease({scale_x: 1, scale_y: 1, duration: 380,
+                    mode: Clutter.AnimationMode.EASE_OUT_BACK})});
+        } else {
+            // Grow out of the pill: narrow and flat at first, then open down to full size.
+            this._bubbleHiding = false;
+            bubble.remove_all_transitions();
+            row.remove_all_transitions();
+            fill();
+            bubble.show();
+            this._placeBubble(false);
+            const folded = this._bubbleFolded();
+            bubble.set({opacity: 0, ...folded});
+            row.set({opacity: 0, translation_y: -6});
+            bubble.ease({opacity: 255, duration: 180, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            bubble.ease({scale_x: 1, scale_y: 1, translation_y: 0, duration: 520,
+                mode: Clutter.AnimationMode.EASE_OUT_EXPO});
+            row.ease({opacity: 255, translation_y: 0, delay: 140, duration: 320,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+            this._bumpPill();
+        }
+        this._armBubble(MESSAGE_MS);
+    }
+
+    _armBubble(ms) {
         this._bubbleSource = this._clearTimeout(this._bubbleSource);
-        this._bubbleSource = this._timeout(MESSAGE_MS, () => {
+        this._bubbleSource = this._timeout(ms, () => {
             this._bubbleSource = 0;
+            if (this._bubble?.hover)
+                return false; // leaves when the pointer does
             this._hideBubble(false);
             return false;
         });
     }
 
+    /** Where the bubble sits: centred under the pill, inside the screen. */
+    _placeBubble(animate) {
+        const bubble = this._bubble;
+        const [, width] = bubble.get_preferred_width(-1);
+        const [x, y] = this.get_transformed_position();
+        const monitor = Main.layoutManager.primaryMonitor;
+        const left = Math.round(x + this.width / 2 - width / 2);
+        const bx = Math.max(monitor.x + 8, Math.min(left, monitor.x + monitor.width - width - 8));
+        const by = Math.round(y + this.height + 6);
+        if (animate)
+            bubble.ease({x: bx, y: by, duration: 240, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+        else
+            bubble.set_position(bx, by);
+    }
+
+    /** The bubble folded into the pill: as wide as the pill, flat, tucked under it. */
+    _bubbleFolded() {
+        const bubble = this._bubble;
+        const [, width] = bubble.get_preferred_width(-1);
+        const ratio = Math.max(0.2, Math.min(1, this._pill.width / Math.max(1, width)));
+        return {scale_x: ratio, scale_y: 0.3, translation_y: -Math.round(this.height * 0.75)};
+    }
+
+    /** The pill gives a little push as a message drops out of it. */
+    _bumpPill() {
+        const pill = this._pill;
+        pill.set_pivot_point(0.5, 0.5);
+        pill.remove_transition('scale-x');
+        pill.remove_transition('scale-y');
+        pill.ease({scale_x: 1.06, scale_y: 1.06, duration: 140, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => pill.ease({scale_x: 1, scale_y: 1, duration: 420,
+                mode: Clutter.AnimationMode.EASE_OUT_BACK})});
+    }
+
     _hideBubble(now) {
         this._bubbleSource = this._clearTimeout(this._bubbleSource);
-        const bubble = this._bubble;
+        const bubble = this._bubble, row = this._bubbleRow;
         if (!bubble?.visible)
             return;
         bubble.remove_all_transitions();
-        if (now) {
+        row.remove_all_transitions();
+        const reset = () => {
             bubble.hide();
+            bubble.set({opacity: 255, scale_x: 1, scale_y: 1, translation_y: 0});
+            row.set({opacity: 255, translation_y: 0});
+            this._bubbleHiding = false;
+        };
+        if (now) {
+            reset();
             return;
         }
-        bubble.ease({opacity: 0, translation_y: -10, scale_x: 0.95, scale_y: 0.95, duration: 200,
-            mode: Clutter.AnimationMode.EASE_IN_QUAD, onComplete: () => bubble.hide()});
+        // Fold back up into the pill: the words go first, then the bubble.
+        this._bubbleHiding = true;
+        row.ease({opacity: 0, translation_y: -4, duration: 140, mode: Clutter.AnimationMode.EASE_IN_QUAD});
+        bubble.ease({opacity: 0, delay: 120, duration: 220, mode: Clutter.AnimationMode.EASE_IN_QUAD});
+        bubble.ease({...this._bubbleFolded(), duration: 360, mode: Clutter.AnimationMode.EASE_IN_OUT_CUBIC,
+            onComplete: () => {
+                if (this._bubbleHiding)
+                    reset();
+            }});
     }
 
     /** A message sent over D-Bus: drop it under the pill, keep it in the card. */

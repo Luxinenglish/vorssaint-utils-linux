@@ -151,6 +151,8 @@ export default class TestDriver extends Extension {
                     reject(e);
                 }
             }));
+        await wait(90);
+        await shot('5-message-opening'); // halfway out of the pill
         await wait(600);
         await shot('5-message');
         if (!island._bubble?.visible)
