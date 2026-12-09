@@ -117,15 +117,25 @@ function roundButton(iconName, label, onClick, size = 16) {
 
 /** A horizontal level: a track with a fill, sized in pixels. */
 class Level {
-    constructor(width, styleClass = 'traykit-island-level') {
-        this.width = width;
-        this.actor = new St.Widget({style_class: styleClass, width, y_align: Clutter.ActorAlign.CENTER});
+    /** A thin bar; with no width it takes the room its row leaves it. */
+    constructor(width = null, styleClass = 'traykit-island-level') {
+        this.fraction = 0;
+        this.actor = new St.Widget({style_class: styleClass, y_align: Clutter.ActorAlign.CENTER,
+            x_expand: width === null});
+        if (width !== null)
+            this.actor.width = width;
         this.fill = new St.Widget({style_class: `${styleClass}-fill`, width: 0});
         this.actor.add_child(this.fill);
+        this.actor.connect('notify::width', () => this._update());
     }
 
     set(fraction) {
-        this.fill.width = Math.round(this.width * Math.max(0, Math.min(1, fraction)));
+        this.fraction = Math.max(0, Math.min(1, fraction));
+        this._update();
+    }
+
+    _update() {
+        this.fill.width = Math.round(this.actor.width * this.fraction);
     }
 }
 
@@ -394,10 +404,12 @@ class IslandButton extends PanelMenu.Button {
         row.add_child(text);
         this._music.add_child(row);
 
-        const progress = new St.BoxLayout({style_class: 'traykit-island-progress'});
-        this._pos = new St.Label({style_class: 'traykit-island-time', text: '0:00'});
-        this._progress = new Level(220);
-        this._len = new St.Label({style_class: 'traykit-island-time', text: '0:00'});
+        const progress = new St.BoxLayout({style_class: 'traykit-island-progress', x_expand: true});
+        this._pos = new St.Label({style_class: 'traykit-island-time', text: '0:00',
+            y_align: Clutter.ActorAlign.CENTER});
+        this._progress = new Level();
+        this._len = new St.Label({style_class: 'traykit-island-time end', text: '0:00',
+            y_align: Clutter.ActorAlign.CENTER});
         progress.add_child(this._pos);
         progress.add_child(this._progress.actor);
         progress.add_child(this._len);
