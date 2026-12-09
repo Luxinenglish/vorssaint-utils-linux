@@ -141,6 +141,7 @@ def _discord(args, parser) -> int:
         print(f"redirect URI: {s.get('discord.redirect_uri') or '(none)'}")
         print(f"authorized: {'yes' if discord.token_path().exists() else 'not yet'}")
         print(f"other Discord notifications: {'shown' if s.get('discord.show_others') else 'hidden'}")
+        print(f"sound: {'on' if s.get('discord.sound') else 'off'}")
         print("people:", ", ".join(s.get("discord.users") or []) or "(none)")
         print("servers:", ", ".join(s.get("discord.guilds") or []) or "(none)")
         return 0
@@ -161,6 +162,8 @@ def _discord(args, parser) -> int:
             s.set(key, [i for i in s.get(key) or [] if i != value])
     elif action in ("show-others", "hide-others"):
         s.set("discord.show_others", action == "show-others")
+    elif action in ("sound-on", "sound-off"):
+        s.set("discord.sound", action == "sound-on")
     elif action == "forget":
         discord.forget_token()
     print("saved" + (" (Traykit reloaded)" if _reload_running_app() else
@@ -194,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("mcp", help="MCP server on stdio, so an AI assistant can post to the island")
     dc = sub.add_parser("discord", help="Discord filter: people and servers whose messages reach the island")
     dc.add_argument("action", choices=["status", "client", "redirect", "add-user", "add-server", "remove",
-                                       "show-others", "hide-others", "forget"])
+                                       "show-others", "hide-others", "sound-on", "sound-off", "forget"])
     dc.add_argument("value", nargs="?")
     args = parser.parse_args(argv)
 

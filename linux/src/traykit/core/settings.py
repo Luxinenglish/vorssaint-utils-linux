@@ -21,7 +21,8 @@ DEFAULTS: dict[str, Any] = {
     "keepawake": {"mode": "idle"},
     "urlcleaner": {"global": "", "sites": "", "disabled": ""},
     "mixer": {"boost_limit": 150},
-    "discord": {"client_id": "", "redirect_uri": "", "users": [], "guilds": [], "show_others": False},
+    "discord": {"client_id": "", "redirect_uri": "", "users": [], "guilds": [], "show_others": False,
+                "sound": True},
 }
 
 

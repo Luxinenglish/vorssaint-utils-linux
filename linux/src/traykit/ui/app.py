@@ -257,7 +257,8 @@ class TraykitApp(Adw.Application):
         from traykit.services import island
         try:
             island.post(message.title or message.author or "Discord", message.body, "info", "Discord",
-                        icon, message.uri)
+                        icon, message.uri,
+                        "message-new-instant" if self.ctx.settings.get("discord.sound") else "")
         except island.NotifyError as exc:
             print(f"traykit: discord message not shown: {exc}", file=sys.stderr)
         return False

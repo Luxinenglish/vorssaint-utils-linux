@@ -49,7 +49,8 @@ const ISLAND_XML = `<node>
       <arg type="s" name="body" direction="in"/>
       <arg type="s" name="kind" direction="in"/>
     </method>
-    <!-- app, title, body, kind; icon: a local picture file; uri: opened on click -->
+    <!-- app, title, body, kind; icon: a local picture file; uri: opened on click;
+         sound: a sound theme name played with it -->
     <method name="Post">
       <arg type="a{sv}" name="fields" direction="in"/>
     </method>
@@ -967,7 +968,7 @@ class IslandButton extends PanelMenu.Button {
     }
 
     /** A message sent over D-Bus: drop it under the pill, keep it in the card. */
-    postMessage(app, title, body, kind, {icon = '', uri = ''} = {}) {
+    postMessage(app, title, body, kind, {icon = '', uri = '', sound = ''} = {}) {
         if (this._destroyed)
             return;
         const iconName = KIND_ICONS[kind] ?? KIND_ICONS.info;
@@ -977,6 +978,8 @@ class IslandButton extends PanelMenu.Button {
             ? new Gio.FileIcon({file: Gio.File.new_for_path(icon)}) : null;
         const open = uri ? () => this._launchUri(uri) : null;
         this._showBubble(iconName, title, body, picture ? 'app' : kind, {gicon: picture, onClick: open});
+        if (/^[a-z0-9-]{1,64}$/.test(sound))
+            global.display.get_sound_player().play_from_theme(sound, title, null);
         let source = this._messageSources.get(app);
         if (!source) {
             source = new MessageTray.Source({title: app, iconName});
@@ -1209,7 +1212,7 @@ export class Island {
             Post: fields => {
                 const get = key => String(fields[key]?.deepUnpack?.() ?? fields[key] ?? '');
                 this._button?.postMessage(get('app'), get('title'), get('body'), get('kind'),
-                    {icon: get('icon'), uri: get('uri')});
+                    {icon: get('icon'), uri: get('uri'), sound: get('sound')});
             },
         });
         this._dbus.export(Gio.DBus.session, ISLAND_PATH);

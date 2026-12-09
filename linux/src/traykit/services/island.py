@@ -64,8 +64,8 @@ def send(title: str, body: str = "", kind: str = "info", app: str = "Claude") ->
 
 
 def post(title: str, body: str = "", kind: str = "info", app: str = "Claude", icon: str = "",
-         uri: str = "") -> str:
-    """Like send, with a picture (a local file) and a link opened on click. Island only."""
+         uri: str = "", sound: str = "") -> str:
+    """Like send, with a picture (a local file), a link opened on click and a theme sound. Island only."""
     title = _clean(title, 120)
     if not title:
         raise NotifyError("a title is needed")
@@ -75,7 +75,7 @@ def post(title: str, body: str = "", kind: str = "info", app: str = "Claude", ic
         fields = {"app": GLib.Variant("s", _clean(app, 40) or "Claude"), "title": GLib.Variant("s", title),
                   "body": GLib.Variant("s", _clean(body, 1000)),
                   "kind": GLib.Variant("s", kind if kind in KINDS else "info"),
-                  "icon": GLib.Variant("s", icon), "uri": GLib.Variant("s", uri)}
+                  "icon": GLib.Variant("s", icon), "uri": GLib.Variant("s", uri), "sound": GLib.Variant("s", sound)}
         bus.call_sync(ISLAND_NAME, ISLAND_PATH, ISLAND_IFACE, "Post", GLib.Variant("(a{sv})", (fields,)),
                       None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None)
         return "island"

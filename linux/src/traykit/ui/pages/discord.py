@@ -37,6 +37,12 @@ class DiscordPage(Page):
         self.others.set_active(bool(s.get("discord.show_others")))
         self.others.connect("notify::active", self._set_others)
         g.add(self.others)
+        self.sound = Adw.SwitchRow(title="Play a sound",
+                                   subtitle="For the messages shown here; turn off Discord's own sounds")
+        self.sound.set_active(bool(s.get("discord.sound")))
+        self.sound.connect("notify::active", lambda row, _p: self.ctx.settings.set("discord.sound",
+                                                                                  row.get_active()))
+        g.add(self.sound)
 
         self.lists = {}
         for key, title, hint in (("users", "People", "User ID"), ("guilds", "Servers", "Server ID")):
