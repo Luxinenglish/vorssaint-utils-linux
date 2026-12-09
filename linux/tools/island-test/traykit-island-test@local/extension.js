@@ -117,8 +117,12 @@ export default class TestDriver extends Extension {
                     reject(e);
                 }
             }));
-        await wait(400);
+        await wait(600);
         await shot('5-message');
+        if (!island._bubble?.visible)
+            throw new Error('the message did not drop down under the pill');
+        if (island._bubble.y < island.get_transformed_position()[1] + island.height)
+            throw new Error('the message bubble is not under the pill');
         await wait(4800);
         island.menu.open();
         await wait(1500);

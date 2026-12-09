@@ -480,6 +480,7 @@ class IslandButton extends PanelMenu.Button {
         if (!open)
             return;
         this._alertSource = this._clearTimeout(this._alertSource);
+        this._hideBubble(true);
         this._renderPill();
         this._renderCard();
         this._updatePosition();
@@ -879,14 +880,85 @@ class IslandButton extends PanelMenu.Button {
     }
 
     // Notifications -------------------------------------------------------------
-    /** A message sent over D-Bus: show it in the pill, keep it in the card. */
+    /** A bubble that drops down under the pill for a few seconds. */
+    _showBubble(iconName, title, body, kind = 'info') {
+        if (this.menu.isOpen)
+            return; // the card lists it already
+        if (!this._bubble) {
+            this._bubble = new St.Button({style_class: 'traykit-island-bubble', reactive: true,
+                can_focus: false, visible: false});
+            const row = new St.BoxLayout({style_class: 'traykit-island-bubble-row'});
+            this._bubbleIcon = new St.Icon({icon_size: 22, style_class: 'traykit-island-bubble-icon',
+                y_align: Clutter.ActorAlign.START});
+            const text = new St.BoxLayout({vertical: true, x_expand: true});
+            this._bubbleTitle = new St.Label({style_class: 'traykit-island-bubble-title'});
+            this._bubbleTitle.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            this._bubbleBody = new St.Label({style_class: 'traykit-island-bubble-body'});
+            this._bubbleBody.clutter_text.line_wrap = true;
+            this._bubbleBody.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+            this._bubbleBody.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            text.add_child(this._bubbleTitle);
+            text.add_child(this._bubbleBody);
+            row.add_child(this._bubbleIcon);
+            row.add_child(text);
+            this._bubble.set_child(row);
+            this._bubble.connect('clicked', () => {
+                this._hideBubble(true);
+                this.menu.open();
+            });
+            Main.layoutManager.addTopChrome(this._bubble);
+        }
+        this._bubble.style_class = `traykit-island-bubble ${KIND_ICONS[kind] ? kind : 'info'}`;
+        this._bubbleIcon.icon_name = iconName;
+        this._bubbleTitle.text = title;
+        this._bubbleBody.text = body;
+        this._bubbleBody.visible = Boolean(body);
+
+        const bubble = this._bubble;
+        bubble.remove_all_transitions();
+        bubble.show();
+        const [, width] = bubble.get_preferred_width(-1);
+        const [x, y] = this.get_transformed_position();
+        const monitor = Main.layoutManager.primaryMonitor;
+        const left = Math.round(x + this.width / 2 - width / 2);
+        bubble.set_position(Math.max(monitor.x + 8, Math.min(left, monitor.x + monitor.width - width - 8)),
+            Math.round(y + this.height + 6));
+        bubble.opacity = 0;
+        bubble.translation_y = -12;
+        bubble.set_pivot_point(0.5, 0);
+        bubble.scale_x = bubble.scale_y = 0.92;
+        bubble.ease({opacity: 255, translation_y: 0, scale_x: 1, scale_y: 1, duration: 260,
+            mode: Clutter.AnimationMode.EASE_OUT_BACK});
+        this._bubbleSource = this._clearTimeout(this._bubbleSource);
+        this._bubbleSource = this._timeout(MESSAGE_MS, () => {
+            this._bubbleSource = 0;
+            this._hideBubble(false);
+            return false;
+        });
+    }
+
+    _hideBubble(now) {
+        this._bubbleSource = this._clearTimeout(this._bubbleSource);
+        const bubble = this._bubble;
+        if (!bubble?.visible)
+            return;
+        bubble.remove_all_transitions();
+        if (now) {
+            bubble.hide();
+            return;
+        }
+        bubble.ease({opacity: 0, translation_y: -10, scale_x: 0.95, scale_y: 0.95, duration: 200,
+            mode: Clutter.AnimationMode.EASE_IN_QUAD, onComplete: () => bubble.hide()});
+    }
+
+    /** A message sent over D-Bus: drop it under the pill, keep it in the card. */
     postMessage(app, title, body, kind) {
         if (this._destroyed)
             return;
         const iconName = KIND_ICONS[kind] ?? KIND_ICONS.info;
         app = app || 'Claude';
         title = title || app;
-        this._flash(iconName, title, null, MESSAGE_MS);
+        this._showBubble(iconName, title, body, kind);
         let source = this._messageSources.get(app);
         if (!source) {
             source = new MessageTray.Source({title: app, iconName});
@@ -1013,6 +1085,11 @@ class IslandButton extends PanelMenu.Button {
         if (this._destroyed)
             return;
         this._destroyed = true;
+        if (this._bubble) {
+            Main.layoutManager.removeChrome(this._bubble);
+            this._bubble.destroy();
+            this._bubble = null;
+        }
         this._sourceIds?.forEach((ids, source) => ids.forEach(id => source.disconnect(id)));
         this._sourceIds = null;
         for (const id of this._sources)

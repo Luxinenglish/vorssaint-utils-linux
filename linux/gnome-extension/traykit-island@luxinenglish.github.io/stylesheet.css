@@ -123,3 +123,24 @@
 .traykit-island-notif-time { color: #7a7a82; font-size: 0.8em; padding-left: 8px; }
 .traykit-island-notif-body { color: #b8b8c0; font-size: 0.9em; max-width: 300px; }
 .traykit-island-more { color: #7a7a82; font-size: 0.8em; padding: 2px 8px; }
+
+/* Message bubble, dropping down under the pill */
+.traykit-island-bubble {
+  background-color: #000;
+  color: #fff;
+  border-radius: 22px;
+  border: 1px solid #2c2c31;
+  padding: 10px 16px 10px 12px;
+  width: 340px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  text-align: left;
+}
+.traykit-island-bubble:hover { background-color: #101013; }
+.traykit-island-bubble-row { spacing: 12px; }
+.traykit-island-bubble-icon { color: #8ab4ff; }
+.traykit-island-bubble.done .traykit-island-bubble-icon { color: #8ee08a; }
+.traykit-island-bubble.question .traykit-island-bubble-icon,
+.traykit-island-bubble.warning .traykit-island-bubble-icon { color: #ffd45c; }
+.traykit-island-bubble.error .traykit-island-bubble-icon { color: #ff7a7a; }
+.traykit-island-bubble-title { font-weight: 700; }
+.traykit-island-bubble-body { color: #b8b8c0; font-size: 0.9em; }
