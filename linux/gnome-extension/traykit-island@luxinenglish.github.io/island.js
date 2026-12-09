@@ -270,13 +270,14 @@ class IslandButton extends PanelMenu.Button {
         this._awakeIcon = icon('weather-clear-symbolic', 14);
         this._micIcon = icon('microphone-disabled-symbolic', 14);
         this._timerIcon = icon('alarm-symbolic', 14);
-        for (const i of [this._awakeIcon, this._micIcon, this._timerIcon]) {
+        this._modeIcon = icon('computer-symbolic', 14);
+        for (const i of [this._awakeIcon, this._micIcon, this._timerIcon, this._modeIcon]) {
             i.visible = false;
             i.add_style_class_name('traykit-island-pill-indicator');
         }
         this._dot = new St.Widget({style_class: 'traykit-island-dot', y_align: Clutter.ActorAlign.CENTER});
         for (const child of [this._pillArt, this._pillIcon, this._pillLabel, this._pillLevel.actor, this._eq,
-            this._timerIcon, this._awakeIcon, this._micIcon, this._dot])
+            this._timerIcon, this._modeIcon, this._awakeIcon, this._micIcon, this._dot])
             this._pill.add_child(child);
         this.add_child(this._pill);
     }
@@ -308,8 +309,13 @@ class IslandButton extends PanelMenu.Button {
         this._eq.visible = Boolean(playing);
         this._timerIcon.visible = timerLeft > 0;
         this._awakeIcon.visible = this._traykitProp('KeepAwake');
+        const mode = this._activeMode();
+        this._modeIcon.visible = Boolean(mode);
+        if (mode)
+            this._modeIcon.icon_name = mode.icon;
         this._micIcon.visible = Boolean(this._source?.is_muted);
         this._dot.visible = !this._clockSlot && !this._pillLabel.visible && !this._eq.visible && !this._awakeIcon.visible &&
+            !this._modeIcon.visible &&
             !this._micIcon.visible && !this._pillIcon.visible;
         this._animateEq(Boolean(playing));
     }
@@ -341,7 +347,7 @@ class IslandButton extends PanelMenu.Button {
         this._pillArt.visible = false;
         this._eq.visible = false;
         this._dot.visible = false;
-        for (const i of [this._awakeIcon, this._micIcon, this._timerIcon])
+        for (const i of [this._awakeIcon, this._micIcon, this._timerIcon, this._modeIcon])
             i.visible = false;
         this._pillIcon.icon_name = iconName;
         this._pillIcon.visible = true;
@@ -468,6 +474,10 @@ class IslandButton extends PanelMenu.Button {
         for (const t of [this._awakeToggle, this._micToggle, this._outputToggle, this._linkToggle, this._appToggle])
             toggles.add_child(t);
         card.add_child(toggles);
+
+        // Modes (made in Traykit): one click turns one on, a second click turns it off.
+        this._modesRow = new St.BoxLayout({style_class: 'traykit-island-modes', visible: false});
+        card.add_child(this._modesRow);
 
         // Timers
         const timers = new St.BoxLayout({style_class: 'traykit-island-section traykit-island-timers'});
@@ -614,6 +624,7 @@ class IslandButton extends PanelMenu.Button {
         for (const t of [this._awakeToggle, this._outputToggle, this._linkToggle])
             t.opacity = running ? 255 : 110;
         this._setChecked(this._awakeToggle, this._traykitProp('KeepAwake'));
+        this._renderModes();
         this._setChecked(this._micToggle, Boolean(this._source?.is_muted));
         this._renderTimer();
     }
@@ -968,6 +979,8 @@ class IslandButton extends PanelMenu.Button {
                     const values = changed.deepUnpack();
                     if ('KeepAwake' in values)
                         this._flash('weather-clear-symbolic', values.KeepAwake.unpack() ? 'Keep awake on' : 'Keep awake off');
+                    if ('Modes' in values)
+                        this._onModes();
                     this._renderPill();
                     if (this.menu.isOpen)
                         this._renderCard();
@@ -977,8 +990,82 @@ class IslandButton extends PanelMenu.Button {
                     if (this.menu.isOpen)
                         this._renderCard();
                 });
+                this._lastMode = this._activeMode()?.id ?? '';
                 this._renderPill();
             });
+    }
+
+    // Modes -------------------------------------------------------------------
+    /** Traykit's modes: {active, modes: [{id, name, icon, notifications, apps, keep_awake}]}. */
+    _modes() {
+        if (!this._traykit?.g_name_owner)
+            return {active: '', modes: []};
+        try {
+            const data = JSON.parse(this._traykit.get_cached_property('Modes')?.unpack() || '{}');
+            return {active: data.active || '', modes: Array.isArray(data.modes) ? data.modes : []};
+        } catch (e) {
+            return {active: '', modes: []};
+        }
+    }
+
+    _activeMode() {
+        const {active, modes} = this._modes();
+        return active ? modes.find(m => m.id === active) ?? null : null;
+    }
+
+    /** Whether a message from this app drops down under the active mode. */
+    _modeAllows(...names) {
+        const mode = this._activeMode();
+        if (!mode || mode.notifications === 'all')
+            return true;
+        if (mode.notifications === 'none')
+            return false;
+        const allowed = (mode.apps ?? []).map(a => String(a).toLowerCase());
+        return names.some(n => n && allowed.includes(String(n).toLowerCase()));
+    }
+
+    _onModes() {
+        const mode = this._activeMode();
+        const id = mode?.id ?? '';
+        if (id !== this._lastMode) {
+            const before = this._modes().modes.find(m => m.id === this._lastMode);
+            this._lastMode = id;
+            if (mode)
+                this._flash(mode.icon, mode.name);
+            else
+                this._flash(before?.icon ?? 'view-paged-symbolic', `${before?.name ?? 'Mode'} off`);
+        }
+        this._renderPill();
+        if (this.menu.isOpen)
+            this._renderModes();
+    }
+
+    _renderModes() {
+        const row = this._modesRow;
+        if (!row)
+            return;
+        row.destroy_all_children();
+        const installed = this._traykit?.get_cached_property('Features')?.deepUnpack() ?? [];
+        const {active, modes} = this._modes();
+        row.visible = Boolean(this._traykit?.g_name_owner) && installed.includes('modes');
+        if (!row.visible)
+            return;
+        for (const mode of modes) {
+            const box = new St.BoxLayout({style_class: 'traykit-island-mode-box'});
+            box.add_child(icon(mode.icon, 16));
+            box.add_child(new St.Label({text: mode.name, y_align: Clutter.ActorAlign.CENTER,
+                style_class: 'traykit-island-mode-label'}));
+            const button = new St.Button({style_class: 'traykit-island-mode', child: box, can_focus: true,
+                accessible_name: mode.name});
+            this._setChecked(button, mode.id === active);
+            button.connect('clicked', () => this._traykitCall('SetMode',
+                new GLib.Variant('(s)', [mode.id === active ? '' : mode.id])));
+            row.add_child(button);
+        }
+        const add = new St.Button({style_class: 'traykit-island-mode add', can_focus: true,
+            child: icon('list-add-symbolic', 16), accessible_name: 'New mode'});
+        add.connect('clicked', () => this._openTraykit('modes'));
+        row.add_child(add);
     }
 
     _traykitProp(name) {
@@ -1230,8 +1317,10 @@ class IslandButton extends PanelMenu.Button {
         const picture = icon && GLib.path_is_absolute(icon) && GLib.file_test(icon, GLib.FileTest.EXISTS)
             ? new Gio.FileIcon({file: Gio.File.new_for_path(icon)}) : null;
         const open = uri ? () => this._launchUri(uri) : null;
-        this._showBubble(iconName, title, body, picture ? 'app' : kind, {gicon: picture, onClick: open});
-        if (/^[a-z0-9-]{1,64}$/.test(sound))
+        const drop = this._modeAllows(app);
+        if (drop)
+            this._showBubble(iconName, title, body, picture ? 'app' : kind, {gicon: picture, onClick: open});
+        if (drop && /^[a-z0-9-]{1,64}$/.test(sound))
             global.display.get_sound_player().play_from_theme(sound, title, null);
         let source = this._messageSources.get(app);
         if (!source) {
@@ -1297,6 +1386,10 @@ class IslandButton extends PanelMenu.Button {
             return;
         // Same rules as GNOME: the app's settings and Do Not Disturb.
         if (!n.source?.policy?.showBanners && n.urgency !== MessageTray.Urgency.CRITICAL)
+            return;
+        // The active mode decides (critical ones, like a battery about to die, always drop down).
+        if (n.urgency !== MessageTray.Urgency.CRITICAL &&
+            !this._modeAllows(n.source?.title, n.source?.app?.get_name?.(), n.source?.app?.get_id?.()?.replace(/\.desktop$/, '')))
             return;
         const title = n.title || n.source?.title || '';
         this._showBubble('dialog-information-symbolic', title, plain(n.body ?? '', n.useBodyMarkup), 'app', {

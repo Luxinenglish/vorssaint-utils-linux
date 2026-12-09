@@ -8,6 +8,15 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+const FAKE_TRAYKIT = `<node>
+  <interface name="io.github.luxinenglish.Traykit.Island">
+    <property name="KeepAwake" type="b" access="read"/>
+    <property name="Features" type="as" access="read"/>
+    <property name="Modes" type="s" access="read"/>
+    <method name="SetMode"><arg type="s" direction="in" name="id"/></method>
+  </interface>
+</node>`;
+
 const OUT = GLib.getenv('TRAYKIT_ISLAND_SHOTS');
 
 function write(name, text) {
@@ -209,6 +218,60 @@ export default class TestDriver extends Extension {
             throw new Error(`notifications in the card: ${titles}`);
         island.menu.close();
         await wait(500);
+
+        // Modes, from a stand-in Traykit on the bus: a button each in the card;
+        // the active one decides what drops down.
+        const state = {active: '', modes: [{id: 'work1', name: 'Work', icon: 'computer-symbolic',
+            notifications: 'allowed', apps: ['Claude'], keep_awake: false}]};
+        const fake = Gio.DBusExportedObject.wrapJSObject(FAKE_TRAYKIT, {
+            get KeepAwake() {
+                return false;
+            },
+            get Features() {
+                return ['modes'];
+            },
+            get Modes() {
+                return JSON.stringify(state);
+            },
+            SetMode(id) {
+                state.active = id;
+                fake.emit_property_changed('Modes', new GLib.Variant('s', JSON.stringify(state)));
+            },
+        });
+        fake.export(Gio.DBus.session, '/io/github/luxinenglish/Traykit');
+        const owner = Gio.bus_own_name_on_connection(Gio.DBus.session, 'io.github.luxinenglish.Traykit',
+            Gio.BusNameOwnerFlags.NONE, null, null);
+        await wait(1500);
+        island.menu.open();
+        await wait(900);
+        const buttons = island._modesRow.get_children();
+        if (!island._modesRow.visible || buttons.length !== 2)
+            throw new Error(`modes in the card: ${island._modesRow.visible}, ${buttons.length} buttons`);
+        buttons[0].emit('clicked', 1);
+        await wait(700);
+        await shot('7-modes');
+        if (island._activeMode()?.id !== 'work1' || !island._modesRow.get_children()[0].has_style_class_name('checked'))
+            throw new Error('a click on a mode did not turn it on');
+        island.menu.close();
+        await wait(600);
+        if (!island._modeIcon.visible)
+            throw new Error('the pill does not show the active mode');
+        island._hideBubble(true);
+        island.postMessage('Backups', 'Held back', 'Work allows Claude only', 'info');
+        await wait(300);
+        if (island._bubble.visible)
+            throw new Error('the Work mode let a message from another app drop down');
+        island.postMessage('Claude', 'Let through', 'Claude is allowed in Work', 'done');
+        await wait(300);
+        if (!island._bubble.visible || island._bubbleTitle.text !== 'Let through')
+            throw new Error('the Work mode held back an allowed app');
+        island._hideBubble(true);
+        state.active = '';
+        fake.emit_property_changed('Modes', new GLib.Variant('s', JSON.stringify(state)));
+        await wait(400);
+        Gio.bus_unown_name(owner);
+        fake.unexport();
+        await wait(300);
 
         // Turning the island off gives the clock back to the top bar.
         const uuid = 'traykit-island@luxinenglish.github.io';

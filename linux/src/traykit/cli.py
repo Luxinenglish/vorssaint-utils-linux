@@ -127,6 +127,70 @@ def _reload_running_app() -> bool:
         return False
 
 
+def _call_running_app(method: str, signature: str = "", *values) -> bool:
+    """Call Traykit's D-Bus interface; False when it is not running."""
+    try:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync("io.github.luxinenglish.Traykit", "/io/github/luxinenglish/Traykit",
+                      "io.github.luxinenglish.Traykit.Island", method,
+                      GLib.Variant(f"({signature})", values) if signature else None, None,
+                      Gio.DBusCallFlags.NO_AUTO_START, 3000, None)
+        return True
+    except Exception:  # noqa: BLE001 - not running, or no D-Bus
+        return False
+
+
+def _mode(args, parser) -> int:
+    from traykit.core import modes
+    from traykit.core.settings import Settings
+    s = Settings()
+    name = " ".join(args.name or []).strip()
+    if args.action == "list":
+        current = modes.active(s)
+        for m in modes.all_modes(s):
+            rule = {"all": "everything", "none": "nothing",
+                    "allowed": "only " + (", ".join(m["apps"]) or "(no app yet)")}[m["notifications"]]
+            mark = "*" if current and current["id"] == m["id"] else " "
+            print(f"{mark} {m['name']}: {rule}{', keeps awake' if m['keep_awake'] else ''}")
+        if not modes.all_modes(s):
+            print("no mode yet: traykit mode add NAME")
+        return 0
+    if args.action == "off":
+        if not _call_running_app("SetMode", "s", ""):
+            s.set("modes.active", "")
+        print("no mode on")
+        return 0
+    if not name:
+        parser.error(f"mode {args.action} needs a NAME")
+    mode = modes.find(s, name)
+    if args.action == "on":
+        if not mode:
+            parser.error(f"no mode called {name!r} (see: traykit mode list)")
+        if not _call_running_app("SetMode", "s", mode["id"]):
+            s.set("modes.active", mode["id"])
+        print(f"{mode['name']} is on")
+        return 0
+    if args.action == "remove":
+        if not mode:
+            parser.error(f"no mode called {name!r}")
+        modes.remove(s, mode["id"])
+    elif args.action == "add":
+        mode = mode or modes.new(name)
+        if args.icon:
+            mode["icon"] = args.icon
+        if args.only is not None:
+            mode["notifications"] = modes.NOTIFY_ALLOWED
+            mode["apps"] = [a for a in args.only.split(",") if a.strip()]
+        if args.silent:
+            mode["notifications"] = modes.NOTIFY_NONE
+        if args.keep_awake is not None:
+            mode["keep_awake"] = args.keep_awake
+        modes.save(s, mode)
+    print("saved" + (" (Traykit reloaded)" if _reload_running_app() else ""))
+    return 0
+
+
 def _discord(args, parser) -> int:
     from traykit.core.settings import Settings
     from traykit.services import discord
@@ -199,6 +263,14 @@ def main(argv: list[str] | None = None) -> int:
     dc.add_argument("action", choices=["status", "client", "redirect", "add-user", "add-server", "remove",
                                        "show-others", "hide-others", "sound-on", "sound-off", "forget"])
     dc.add_argument("value", nargs="?")
+    mo = sub.add_parser("mode", help="modes: what reaches the island, switched from the island")
+    mo.add_argument("action", choices=["list", "on", "off", "add", "remove"])
+    mo.add_argument("name", nargs="*", help="the mode's name")
+    mo.add_argument("--only", metavar="APPS", help="add: only these apps drop down (comma separated)")
+    mo.add_argument("--silent", action="store_true", help="add: nothing drops down")
+    mo.add_argument("--icon", help="add: an icon name")
+    mo.add_argument("--keep-awake", action=argparse.BooleanOptionalAction, default=None,
+                    help="add: keep the computer awake while the mode is on")
     args = parser.parse_args(argv)
 
     if args.selftest:
@@ -226,6 +298,8 @@ def main(argv: list[str] | None = None) -> int:
         return mcp.serve()
     if args.command == "discord":
         return _discord(args, parser)
+    if args.command == "mode":
+        return _mode(args, parser)
     if args.command == "keep-awake":
         import os as _os
         _os.execvp("systemd-inhibit", ["systemd-inhibit", "--what=idle:sleep" if args.mode != "idle"

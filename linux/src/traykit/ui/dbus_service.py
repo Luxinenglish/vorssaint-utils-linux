@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from gi.repository import Gio, GLib
 
-from traykit.core import urlclean
+from traykit.core import modes, urlclean
 from traykit.services import clipboard
 from traykit.services.runner import CommandError
 
@@ -23,6 +23,9 @@ XML = f"""
     <property name="MicMuted" type="b" access="read"/>
     <property name="Features" type="as" access="read"/>
     <property name="DiscordFilter" type="b" access="read"/>
+    <!-- JSON: active (a mode id or empty) and modes (id, name, icon, notifications, apps, keep_awake) -->
+    <property name="Modes" type="s" access="read"/>
+    <method name="SetMode"><arg type="s" direction="in" name="id"/></method>
     <method name="SetKeepAwake"><arg type="b" direction="in"/></method>
     <method name="ToggleMicMute"><arg type="b" direction="out"/></method>
     <method name="NextOutput"><arg type="s" direction="out"/></method>
@@ -64,7 +67,8 @@ class IslandService:
         changed = {"KeepAwake": GLib.Variant("b", self.ctx.keepawake.active),
                    "MicMuted": GLib.Variant("b", self._mic_muted),
                    "Features": GLib.Variant("as", self.ctx.settings.data["installed"]),
-                   "DiscordFilter": GLib.Variant("b", self._discord_filter())}
+                   "DiscordFilter": GLib.Variant("b", self._discord_filter()),
+                   "Modes": GLib.Variant("s", modes.for_island(self.ctx.settings))}
         self._conn.emit_signal(None, OBJECT_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
                                GLib.Variant("(sa{sv}as)", (INTERFACE, changed, [])))
         self._conn.emit_signal(None, OBJECT_PATH, INTERFACE, "Changed", GLib.Variant("(s)", (what,)))
@@ -78,6 +82,8 @@ class IslandService:
             return GLib.Variant("as", self.ctx.settings.data["installed"])
         if prop == "DiscordFilter":
             return GLib.Variant("b", self._discord_filter())
+        if prop == "Modes":
+            return GLib.Variant("s", modes.for_island(self.ctx.settings))
         return None
 
     def _discord_filter(self) -> bool:
@@ -120,8 +126,13 @@ class IslandService:
                 (page,) = params.unpack()
                 GLib.idle_add(lambda: self.app.open_window(page or None) and False)
                 inv.return_value(None)
+            elif method == "SetMode":
+                (mode_id,) = params.unpack()
+                ctx.set_mode(mode_id)
+                inv.return_value(None)
             elif method == "ReloadSettings":
                 ctx.settings.reload()
+                ctx.notify("modes")
                 ctx.notify("features")
                 ctx.notify("discord-settings")
                 inv.return_value(None)

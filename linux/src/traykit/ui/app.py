@@ -279,7 +279,7 @@ class TraykitApp(Adw.Application):
         return True
 
     def _on_change(self, what: str) -> None:
-        if what in ("features", "keepawake", "clipboard"):
+        if what in ("features", "keepawake", "clipboard", "modes"):
             self._update_tray()
         if what == "features":
             self._sync_watcher()
@@ -311,6 +311,15 @@ class TraykitApp(Adw.Application):
             subs = [sni.MenuItem(s.title[:50], lambda s=s: ctx.copy(sn.expand(s.text), None))
                     for s in ctx.snippets.items[:20]]
             items.append(sni.MenuItem("Snippets", children=subs))
+        if installed("modes"):
+            from traykit.core import modes as md
+            current = md.active(ctx.settings)
+            subs = [sni.MenuItem(m["name"], lambda m=m: self._toggle_mode(m["id"]),
+                                 toggle=bool(current and current["id"] == m["id"]))
+                    for m in md.all_modes(ctx.settings)]
+            subs += [sni.MenuItem(separator=True)] if subs else []
+            subs.append(sni.MenuItem("New mode…", lambda: self.open_window("modes")))
+            items.append(sni.MenuItem(f"Mode: {current['name']}" if current else "Modes", children=subs))
         pages = [sni.MenuItem(features.BY_KEY[k].title, lambda k=k: self.open_window(k))
                  for k in ctx.settings.data["installed"]]
         if pages:
@@ -323,6 +332,11 @@ class TraykitApp(Adw.Application):
         n = Gio.Notification.new(APP_NAME)
         n.set_body(text)
         self.send_notification("traykit-status", n)
+
+    def _toggle_mode(self, mode_id: str) -> None:
+        from traykit.core import modes as md
+        current = md.active(self.ctx.settings)
+        self.ctx.set_mode("" if current and current["id"] == mode_id else mode_id)
 
     def _toggle_awake(self) -> None:
         try:

@@ -26,6 +26,7 @@ presets (Essentials, Developer, Everything).
 | Process killer | Heaviest processes by memory or CPU, quit or force quit | `/proc` |
 | Cleaner | Thumbnails, trash, pip/npm/yarn/cargo/go/gradle and browser caches | |
 | URL cleaner | Remove tracking parameters (`utm_*`, `fbclid`, YouTube `si`…), automatically on copy if you want | ported from Vorssaint |
+| Modes | Work, Focus, Night…: choose what drops down from the island (everything, chosen apps, nothing) and keep the computer awake; switch them in one click in the island or the tray | |
 
 The tray menu gives quick access to keep awake, the next audio output, microphone
 mute, link cleaning, recent copies and snippets.
@@ -143,6 +144,8 @@ traykit keep-awake [--mode idle|system|lid]
 traykit notify TITLE [BODY] [--kind info|done|question|warning|error]
 traykit mcp             # MCP server on stdio (see the island section)
 traykit discord status | client ID | redirect URI | add-user ID | add-server ID | remove ID
+traykit mode list | on NAME | off | remove NAME
+traykit mode add NAME [--only APP,APP | --silent] [--keep-awake] [--icon ICON]
 traykit --selftest
 ```
 

@@ -36,12 +36,14 @@ CATALOG: tuple[Feature, ...] = (
             "edit-clear-symbolic"),
     Feature("discord", "Discord filter", "Only the Discord messages from the people and servers you pick, "
             "in the island.", "user-available-symbolic"),
+    Feature("modes", "Modes", "Work, Focus, Night…: choose what reaches the island, switch in one click.",
+            "view-paged-symbolic"),
 )
 
 BY_KEY = {f.key: f for f in CATALOG}
 
 PRESETS: dict[str, tuple[str, ...]] = {
-    "essentials": ("mixer", "monitor", "clipboard", "keepawake"),
+    "essentials": ("mixer", "monitor", "clipboard", "keepawake", "modes"),
     "developer": ("monitor", "ports", "processes", "clipboard", "snippets", "urlcleaner"),
     "everything": tuple(f.key for f in CATALOG),
 }
