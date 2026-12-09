@@ -14,6 +14,10 @@ trap 'rm -rf -- "$SANDBOX"' EXIT
 export HOME="$SANDBOX/home" XDG_CONFIG_HOME="$SANDBOX/home/.config" XDG_DATA_HOME="$SANDBOX/home/.local/share"
 export XDG_CACHE_HOME="$SANDBOX/home/.cache" XDG_RUNTIME_DIR="$SANDBOX/run"
 mkdir -p "$XDG_DATA_HOME/gnome-shell/extensions" "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+# Claude's usage, as Claude Code's status line saves it (resets in an hour)
+mkdir -p "$XDG_CACHE_HOME/traykit"
+printf '{"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":%s}}}\n' "$(( $(date +%s) + 3600 ))" \
+  > "$XDG_CACHE_HOME/traykit/claude-usage.json"
 cp -r gnome-extension/traykit-island@luxinenglish.github.io "$XDG_DATA_HOME/gnome-shell/extensions/"
 cp -r "tools/island-test/traykit-island-test@local" "$XDG_DATA_HOME/gnome-shell/extensions/"
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS

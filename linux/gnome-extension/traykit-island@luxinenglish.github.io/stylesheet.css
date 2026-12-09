@@ -146,3 +146,8 @@
 .traykit-island-bubble-title { font-weight: 700; }
 .traykit-island-bubble-body { color: #b8b8c0; font-size: 0.9em; }
 .traykit-island-bubble.app .traykit-island-bubble-icon { color: #fff; border-radius: 16px; }
+
+/* Claude's usage, left of the battery */
+.traykit-island-claude { color: #d97757; font-weight: 600; padding: 0 10px 4px 0; }
+.traykit-island-claude.mid { color: #ffd45c; }
+.traykit-island-claude.high { color: #ff7a7a; }

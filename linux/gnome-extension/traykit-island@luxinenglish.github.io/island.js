@@ -181,6 +181,7 @@ class IslandButton extends PanelMenu.Button {
         this._watchBattery();
         this._watchTraykit();
         this._watchNotifications();
+        this._watchClaudeUsage();
         this._renderPill();
     }
 
@@ -377,6 +378,10 @@ class IslandButton extends PanelMenu.Button {
         this._battery = new St.Label({style_class: 'traykit-island-battery', y_align: Clutter.ActorAlign.END});
         header.add_child(this._clock);
         header.add_child(this._date);
+        // Claude's usage (the 5-hour session limit), saved by Claude Code's status line.
+        this._claude = new St.Label({style_class: 'traykit-island-claude', y_align: Clutter.ActorAlign.END,
+            visible: false});
+        header.add_child(this._claude);
         header.add_child(this._battery);
         card.add_child(header);
 
@@ -513,6 +518,7 @@ class IslandButton extends PanelMenu.Button {
         });
         this._loadCopies();
         this._renderNotifications();
+        this._renderClaude();
         this._unfoldCard();
     }
 
@@ -581,7 +587,8 @@ class IslandButton extends PanelMenu.Button {
     _renderClock() {
         const now = GLib.DateTime.new_now_local();
         this._clock.text = now.format('%H:%M');
-        this._date.text = now.format('  %A %e %B');
+        // Short names when Claude's usage shares the line.
+        this._date.text = now.format(this._claude?.visible ? '  %a %e %b' : '  %A %e %B');
     }
 
     _renderCard() {
@@ -829,6 +836,51 @@ class IslandButton extends PanelMenu.Button {
         this._sink.volume = Math.round(value * max);
         this._sink.push_volume();
         return Clutter.EVENT_STOP;
+    }
+
+    // Claude usage ------------------------------------------------------------
+    _watchClaudeUsage() {
+        this._claudeFile = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_cache_dir(), 'traykit',
+            'claude-usage.json']));
+        try {
+            this._claudeMonitor = this._claudeFile.get_parent().monitor_directory(Gio.FileMonitorFlags.NONE, null);
+            this._claudeMonitor.connect('changed', (_m, file) => {
+                if (file.get_basename() === 'claude-usage.json')
+                    this._renderClaude();
+            });
+        } catch (e) {
+            this._claudeMonitor = null; // no cache folder yet: read when the card opens
+        }
+        this._renderClaude();
+    }
+
+    /** The 5-hour use in percent, or null when Claude Code never told us. */
+    _claudeUsage() {
+        try {
+            const [, bytes] = this._claudeFile.load_contents(null);
+            const limits = JSON.parse(new TextDecoder().decode(bytes)).rate_limits ?? {};
+            const session = limits.five_hour;
+            if (typeof session?.used_percentage !== 'number')
+                return null;
+            const reset = Number(session.resets_at) || 0;
+            const now = Date.now() / 1000;
+            const used = reset && reset < now ? 0 : session.used_percentage; // the window has started over
+            return {used: Math.round(used), week: limits.seven_day?.used_percentage};
+        } catch (e) {
+            return null;
+        }
+    }
+
+    _renderClaude() {
+        if (this._destroyed || !this._claude)
+            return;
+        const usage = this._claudeUsage();
+        this._claude.visible = usage !== null;
+        this._renderClock();
+        if (!usage)
+            return;
+        this._claude.text = `✳ ${usage.used}%`;
+        this._claude.style_class = `traykit-island-claude${usage.used >= 90 ? ' high' : usage.used >= 70 ? ' mid' : ''}`;
     }
 
     // Battery -----------------------------------------------------------------
@@ -1345,6 +1397,8 @@ class IslandButton extends PanelMenu.Button {
         if (this._destroyed)
             return;
         this._destroyed = true;
+        this._claudeMonitor?.cancel();
+        this._claudeMonitor = null;
         if (this._bubble) {
             Main.layoutManager.removeChrome(this._bubble);
             this._bubble.destroy();

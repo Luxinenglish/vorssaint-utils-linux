@@ -61,6 +61,8 @@ export default class TestDriver extends Extension {
         await shot('4-card-opening'); // growing out of the pill
         await wait(1400);
         await shot('4-card');
+        if (!island._claude.visible || island._claude.text !== '✳ 42%')
+            throw new Error(`Claude's usage shows "${island._claude.text}", not 42%`);
         if (island.menu.box.scale_y !== 1 || island._cardBox.get_children().some(c => c.visible && c.opacity !== 255))
             throw new Error('the card did not finish opening');
         island.menu.close(true);
