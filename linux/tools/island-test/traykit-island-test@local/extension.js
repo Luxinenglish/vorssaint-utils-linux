@@ -105,6 +105,19 @@ export default class TestDriver extends Extension {
         Main.messageTray.add(backups);
         backups.addNotification(new MessageTray.Notification({source: backups,
             title: 'Backup finished', body: 'All 1,204 files are saved.'}));
+        await wait(700);
+        await shot('5a-app-notification');
+        if (!island._bubble?.visible || island._bubbleTitle.text !== 'Backup finished')
+            throw new Error('an app notification did not drop down under the pill');
+        if (Main.messageTray._banner)
+            throw new Error('GNOME showed its own banner on top of the island');
+        // Closing a menu in the middle of the bar must not let banners back in.
+        island.menu.open();
+        await wait(300);
+        island.menu.close();
+        await wait(300);
+        if (!Main.messageTray.bannerBlocked)
+            throw new Error('GNOME banners came back after the card closed');
         await new Promise((resolve, reject) => Gio.DBus.session.call(
             'io.github.luxinenglish.TraykitIsland', '/io/github/luxinenglish/TraykitIsland',
             'io.github.luxinenglish.TraykitIsland', 'Notify',
@@ -138,6 +151,8 @@ export default class TestDriver extends Extension {
         const before = island.constructor;
         Main.extensionManager.disableExtension(uuid);
         await wait(800);
+        if (Main.messageTray.bannerBlocked)
+            throw new Error('GNOME banners stay blocked after the island is off');
         if (clock.get_parent() !== Main.panel._centerBox || !dateMenu.reactive)
             throw new Error('the clock did not go back to the top bar as it was');
 

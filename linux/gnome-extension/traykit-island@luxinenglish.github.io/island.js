@@ -881,7 +881,7 @@ class IslandButton extends PanelMenu.Button {
 
     // Notifications -------------------------------------------------------------
     /** A bubble that drops down under the pill for a few seconds. */
-    _showBubble(iconName, title, body, kind = 'info') {
+    _showBubble(iconName, title, body, kind = 'info', {gicon = null, onClick = null} = {}) {
         if (this.menu.isOpen)
             return; // the card lists it already
         if (!this._bubble) {
@@ -903,13 +903,24 @@ class IslandButton extends PanelMenu.Button {
             row.add_child(text);
             this._bubble.set_child(row);
             this._bubble.connect('clicked', () => {
+                const action = this._bubbleAction;
                 this._hideBubble(true);
-                this.menu.open();
+                if (action)
+                    action();
+                else
+                    this.menu.open();
             });
             Main.layoutManager.addTopChrome(this._bubble);
         }
-        this._bubble.style_class = `traykit-island-bubble ${KIND_ICONS[kind] ? kind : 'info'}`;
-        this._bubbleIcon.icon_name = iconName;
+        this._bubble.style_class = `traykit-island-bubble ${KIND_ICONS[kind] || kind === 'app' ? kind : 'info'}`;
+        this._bubbleAction = onClick;
+        if (gicon) {
+            this._bubbleIcon.gicon = gicon;
+            this._bubbleIcon.icon_size = 32;
+        } else {
+            this._bubbleIcon.icon_name = iconName;
+            this._bubbleIcon.icon_size = 22;
+        }
         this._bubbleTitle.text = title;
         this._bubbleBody.text = body;
         this._bubbleBody.visible = Boolean(body);
@@ -983,6 +994,7 @@ class IslandButton extends PanelMenu.Button {
             this._sourceIds.set(source, [
                 source.connect('notification-added', changed),
                 source.connect('notification-removed', changed),
+                source.connect('notification-request-banner', (_s, n) => this._onBanner(n)),
             ]);
         };
         const unwatch = source => {
@@ -993,6 +1005,20 @@ class IslandButton extends PanelMenu.Button {
         tray.getSources().forEach(watch);
         this._connect(tray, 'source-added', (_t, source) => watch(source));
         this._connect(tray, 'source-removed', (_t, source) => unwatch(source));
+    }
+
+    /** GNOME's banners are blocked while the island runs: it shows them instead. */
+    _onBanner(n) {
+        if (this._destroyed || n.acknowledged || n.urgency === MessageTray.Urgency.LOW)
+            return;
+        // Same rules as GNOME: the app's settings and Do Not Disturb.
+        if (!n.source?.policy?.showBanners && n.urgency !== MessageTray.Urgency.CRITICAL)
+            return;
+        const title = n.title || n.source?.title || '';
+        this._showBubble('dialog-information-symbolic', title, plain(n.body ?? '', n.useBodyMarkup), 'app', {
+            gicon: n.gicon ?? n.source?.icon ?? null,
+            onClick: () => n.activate(),
+        });
     }
 
     _notifications() {
@@ -1136,6 +1162,18 @@ export class Island {
         this._toggleCalendar = Main.panel.toggleCalendar;
         Main.panel.toggleCalendar = () => this._button?.menu.toggle();
 
+        // The island shows new notifications in its bubble: keep GNOME's banners
+        // off. GNOME unblocks them whenever a menu in the middle of the bar
+        // closes, so the property is pinned until the island is turned off.
+        const tray = Main.messageTray;
+        Object.defineProperty(tray, 'bannerBlocked', {
+            configurable: true,
+            get: () => true,
+            set: () => {},
+        });
+        tray._bannerBlocked = true;
+        tray._updateState?.();
+
         this._dbus = Gio.DBusExportedObject.wrapJSObject(ISLAND_XML, {
             Notify: (app, title, body, kind) => this._button?.postMessage(app, title, body, kind),
         });
@@ -1151,6 +1189,10 @@ export class Island {
         }
         this._dbus?.unexport();
         this._dbus = null;
+        if (Object.hasOwn(Main.messageTray, 'bannerBlocked')) {
+            delete Main.messageTray.bannerBlocked;
+            Main.messageTray.bannerBlocked = false;
+        }
         if (this._toggleCalendar) {
             Main.panel.toggleCalendar = this._toggleCalendar;
             this._toggleCalendar = null;
