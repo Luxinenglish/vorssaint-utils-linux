@@ -1,0 +1,1093 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Traykit Island: a dynamic island in the middle of the GNOME top bar.
+//
+// Compact, it shows what is going on: the track playing with a small
+// equalizer, a running timer, keep awake and a muted microphone. It grows for
+// a moment to show a change (volume, a new track, the charger, a timer that
+// ends) and opens into a card with the player, volume, battery, timers, quick
+// toggles and recent copies.
+//
+// Music, volume, microphone, battery and timers work on their own. Keep awake,
+// switching the audio output, cleaning links and recent copies come from the
+// Traykit app over D-Bus when it runs.
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
+import Soup from 'gi://Soup?version=3.0';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
+import * as Volume from 'resource:///org/gnome/shell/ui/status/volume.js';
+
+// extension.js imports this file afresh whenever it changes, so turning the
+// extension off and on runs the new code without logging out. It passes the
+// other modules in, for the same reason.
+
+const TRAYKIT_NAME = 'io.github.luxinenglish.Traykit';
+const TRAYKIT_PATH = '/io/github/luxinenglish/Traykit';
+const TRAYKIT_IFACE = 'io.github.luxinenglish.Traykit.Island';
+const ALERT_MS = 1800;
+const MESSAGE_MS = 4500;
+
+// Anything on the session bus (the Traykit MCP server, a script) can post a
+// message to the island: it grows to show it, and the card keeps it with the
+// other notifications.
+const ISLAND_NAME = 'io.github.luxinenglish.TraykitIsland';
+const ISLAND_PATH = '/io/github/luxinenglish/TraykitIsland';
+const ISLAND_XML = `<node>
+  <interface name="io.github.luxinenglish.TraykitIsland">
+    <method name="Notify">
+      <arg type="s" name="app" direction="in"/>
+      <arg type="s" name="title" direction="in"/>
+      <arg type="s" name="body" direction="in"/>
+      <arg type="s" name="kind" direction="in"/>
+    </method>
+  </interface>
+</node>`;
+const KIND_ICONS = {
+    info: 'dialog-information-symbolic',
+    done: 'emblem-ok-symbolic',
+    question: 'dialog-question-symbolic',
+    warning: 'dialog-warning-symbolic',
+    error: 'dialog-error-symbolic',
+};
+const TIMERS = [1, 5, 15, 25];
+const NOTIFICATIONS_SHOWN = 4;
+
+/** Plain text from a notification body that may hold a little markup. */
+function plain(text, markup) {
+    let t = text;
+    if (markup) {
+        t = t.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    }
+    return t.replace(/\s+/g, ' ').trim();
+}
+
+/** "now", "5 min" or the time of day. */
+function ago(datetime) {
+    if (!datetime)
+        return '';
+    const now = GLib.DateTime.new_now_local();
+    const minutes = Math.floor(now.difference(datetime) / 60e6);
+    if (minutes < 1)
+        return 'now';
+    if (minutes < 60)
+        return `${minutes} min`;
+    return datetime.to_local().format('%H:%M');
+}
+
+function formatTime(us) {
+    if (!(us > 0))
+        return '0:00';
+    const s = Math.floor(us / 1e6);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = String(s % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+function icon(name, size = 16) {
+    return new St.Icon({icon_name: name, icon_size: size});
+}
+
+function roundButton(iconName, label, onClick, size = 16) {
+    const button = new St.Button({
+        style_class: 'traykit-island-round', can_focus: true, accessible_name: label,
+        child: icon(iconName, size),
+    });
+    button.connect('clicked', onClick);
+    return button;
+}
+
+/** A horizontal level: a track with a fill, sized in pixels. */
+class Level {
+    constructor(width, styleClass = 'traykit-island-level') {
+        this.width = width;
+        this.actor = new St.Widget({style_class: styleClass, width, y_align: Clutter.ActorAlign.CENTER});
+        this.fill = new St.Widget({style_class: `${styleClass}-fill`, width: 0});
+        this.actor.add_child(this.fill);
+    }
+
+    set(fraction) {
+        this.fill.width = Math.round(this.width * Math.max(0, Math.min(1, fraction)));
+    }
+}
+
+// Each fresh load of this module (see extension.js) registers its class under
+// a new GType name: GObject never forgets a name once it is taken.
+globalThis.__traykitIslandGeneration = (globalThis.__traykitIslandGeneration ?? 0) + 1;
+const GENERATION = globalThis.__traykitIslandGeneration;
+
+const IslandButton = GObject.registerClass({GTypeName: `TraykitIslandButton${GENERATION}`},
+class IslandButton extends PanelMenu.Button {
+    _init(extension, modules) {
+        super._init(0.5, 'Traykit Island', false);
+        this._ext = extension;
+        this._modules = modules;
+        this._signals = [];
+        this._sources = new Set();
+        this._alertSource = 0;
+        this._timerEnd = 0;
+        this._player = null;
+        this._artUri = '';
+        this._traykit = null;
+        this._soup = new Soup.Session({timeout: 10});
+
+        this.add_style_class_name('traykit-island-button');
+        this._buildPill();
+        this._buildCard();
+
+        this.connect('destroy', () => this._cleanup());
+        this.connect('scroll-event', (_a, event) => this._onScroll(event));
+        this.menu.connect('open-state-changed', (_m, open) => this._onMenuOpen(open));
+
+        this._mixer = Volume.getMixerControl();
+        this._connect(this._mixer, 'default-sink-changed', () => this._bindSink());
+        this._connect(this._mixer, 'default-source-changed', () => this._bindSource());
+        this._connect(this._mixer, 'state-changed', () => {
+            this._bindSink();
+            this._bindSource();
+        });
+        this._bindSink();
+        this._bindSource();
+
+        this._mpris = new this._modules.MprisWatcher((current, changed) => this._onPlayer(current, changed));
+        this._watchBattery();
+        this._watchTraykit();
+        this._watchNotifications();
+        this._renderPill();
+    }
+
+    /**
+     * Take GNOME's clock into the pill, so the clock and the island are one
+     * centred shape. Clicking the time still opens the calendar and the
+     * notifications; clicking the rest of the pill opens the island.
+     */
+    adoptClock(container, button) {
+        this._clockSlot = container;
+        this._clockButton = button;
+        // The clock is only a label here: no hover, no focus, no GNOME menu.
+        // Clicks fall through to the island.
+        this._clockState = {reactive: button.reactive, can_focus: button.can_focus,
+            track_hover: button.track_hover};
+        button.menu?.close();
+        button.reactive = false;
+        button.can_focus = false;
+        button.track_hover = false;
+        container.add_style_class_name('traykit-island-clock-slot');
+        this._pill.insert_child_at_index(container, 0);
+        this._pill.add_style_class_name('has-clock');
+        this._renderPill();
+    }
+
+    /** Give the clock back before the pill goes away. */
+    releaseClock() {
+        const container = this._clockSlot;
+        this._clockSlot = null;
+        if (this._clockButton && this._clockState)
+            Object.assign(this._clockButton, this._clockState);
+        this._clockButton = null;
+        if (container && container.get_parent() === this._pill) {
+            this._pill.remove_child(container);
+            container.remove_style_class_name('traykit-island-clock-slot');
+        }
+        this._pill.remove_style_class_name('has-clock');
+        return container;
+    }
+
+    // Helpers -----------------------------------------------------------------
+    _connect(obj, signal, callback) {
+        const id = obj.connect(signal, callback);
+        this._signals.push([obj, id]);
+        return id;
+    }
+
+    _timeout(ms, callback) {
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            const again = callback();
+            if (!again)
+                this._sources.delete(id);
+            return again ? GLib.SOURCE_CONTINUE : GLib.SOURCE_REMOVE;
+        });
+        this._sources.add(id);
+        return id;
+    }
+
+    _clearTimeout(id) {
+        if (id && this._sources.has(id)) {
+            GLib.source_remove(id);
+            this._sources.delete(id);
+        }
+        return 0;
+    }
+
+    // Compact pill ------------------------------------------------------------
+    _buildPill() {
+        this._pill = new St.BoxLayout({style_class: 'traykit-island-pill', y_align: Clutter.ActorAlign.CENTER});
+        this._pillArt = new St.Widget({style_class: 'traykit-island-pill-art', visible: false});
+        this._pillIcon = icon('media-playback-start-symbolic', 14);
+        this._pillIcon.visible = false;
+        this._pillLabel = new St.Label({style_class: 'traykit-island-pill-label',
+            y_align: Clutter.ActorAlign.CENTER, visible: false});
+        this._pillLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._pillLevel = new Level(70, 'traykit-island-pill-level');
+        this._pillLevel.actor.visible = false;
+        this._eq = new St.BoxLayout({style_class: 'traykit-island-eq', visible: false,
+            y_align: Clutter.ActorAlign.CENTER});
+        this._eqBars = [0, 1, 2, 3].map(() => {
+            const bar = new St.Widget({style_class: 'traykit-island-eq-bar', height: 4,
+                y_align: Clutter.ActorAlign.END});
+            this._eq.add_child(bar);
+            return bar;
+        });
+        this._awakeIcon = icon('weather-clear-symbolic', 14);
+        this._micIcon = icon('microphone-disabled-symbolic', 14);
+        this._timerIcon = icon('alarm-symbolic', 14);
+        for (const i of [this._awakeIcon, this._micIcon, this._timerIcon]) {
+            i.visible = false;
+            i.add_style_class_name('traykit-island-pill-indicator');
+        }
+        this._dot = new St.Widget({style_class: 'traykit-island-dot', y_align: Clutter.ActorAlign.CENTER});
+        for (const child of [this._pillArt, this._pillIcon, this._pillLabel, this._pillLevel.actor, this._eq,
+            this._timerIcon, this._awakeIcon, this._micIcon, this._dot])
+            this._pill.add_child(child);
+        this.add_child(this._pill);
+    }
+
+    _renderPill() {
+        if (this._destroyed)
+            return;
+        if (this._alertSource)
+            return; // an alert owns the pill until it times out
+        this._pill.remove_style_class_name('alert');
+        this._pillIcon.visible = false;
+        this._pillLevel.actor.visible = false;
+        const p = this._player;
+        const playing = p?.playing && p.meta.title;
+        const timerLeft = this._timerEnd ? this._timerEnd - GLib.get_monotonic_time() : 0;
+
+        this._pillArt.visible = Boolean(playing && this._artUri);
+        if (playing && !this._artUri) {
+            this._pillIcon.icon_name = 'audio-x-generic-symbolic';
+            this._pillIcon.visible = true;
+        }
+        let text = '';
+        if (timerLeft > 0)
+            text = formatTime(timerLeft);
+        else if (playing)
+            text = p.meta.title;
+        this._pillLabel.text = text;
+        this._pillLabel.visible = Boolean(text);
+        this._eq.visible = Boolean(playing);
+        this._timerIcon.visible = timerLeft > 0;
+        this._awakeIcon.visible = this._traykitProp('KeepAwake');
+        this._micIcon.visible = Boolean(this._source?.is_muted);
+        this._dot.visible = !this._clockSlot && !this._pillLabel.visible && !this._eq.visible && !this._awakeIcon.visible &&
+            !this._micIcon.visible && !this._pillIcon.visible;
+        this._animateEq(Boolean(playing));
+    }
+
+    _animateEq(on) {
+        if (on && !this._eqSource) {
+            this._eqSource = this._timeout(220, () => {
+                for (const bar of this._eqBars) {
+                    bar.ease({height: 3 + Math.round(Math.random() * 11), duration: 200,
+                        mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+                }
+                return true;
+            });
+        } else if (!on && this._eqSource) {
+            this._eqSource = this._clearTimeout(this._eqSource);
+            for (const bar of this._eqBars)
+                bar.height = 4;
+        }
+    }
+
+    /** Grow the pill for a moment to show a change. */
+    _flash(iconName, text, fraction = null, ms = ALERT_MS) {
+        if (this._destroyed)
+            return;
+        if (this.menu.isOpen)
+            return;
+        this._alertSource = this._clearTimeout(this._alertSource);
+        this._pill.add_style_class_name('alert');
+        this._pillArt.visible = false;
+        this._eq.visible = false;
+        this._dot.visible = false;
+        for (const i of [this._awakeIcon, this._micIcon, this._timerIcon])
+            i.visible = false;
+        this._pillIcon.icon_name = iconName;
+        this._pillIcon.visible = true;
+        this._pillLabel.text = text;
+        this._pillLabel.visible = Boolean(text);
+        this._pillLevel.actor.visible = fraction !== null;
+        if (fraction !== null)
+            this._pillLevel.set(fraction);
+        this._pill.opacity = 180;
+        this._pill.ease({opacity: 255, duration: 150, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        this._alertSource = this._timeout(ms, () => {
+            this._alertSource = 0;
+            this._renderPill();
+            return false;
+        });
+    }
+
+    // Expanded card -----------------------------------------------------------
+    _buildCard() {
+        this.menu.actor.add_style_class_name('traykit-island-menu');
+        const item = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
+        item.add_style_class_name('traykit-island-item');
+        const card = new St.BoxLayout({vertical: true, style_class: 'traykit-island-card', x_expand: true});
+        item.add_child(card);
+        this.menu.addMenuItem(item);
+
+        // Header: time, date, battery
+        const header = new St.BoxLayout({style_class: 'traykit-island-header'});
+        this._clock = new St.Label({style_class: 'traykit-island-clock'});
+        this._date = new St.Label({style_class: 'traykit-island-date', y_align: Clutter.ActorAlign.END,
+            x_expand: true});
+        this._battery = new St.Label({style_class: 'traykit-island-battery', y_align: Clutter.ActorAlign.END});
+        header.add_child(this._clock);
+        header.add_child(this._date);
+        header.add_child(this._battery);
+        card.add_child(header);
+
+        // Notifications (GNOME's, shown here instead of the calendar menu)
+        this._notifs = new St.BoxLayout({vertical: true,
+            style_class: 'traykit-island-section traykit-island-notifs', visible: false});
+        card.add_child(this._notifs);
+
+        // Music
+        this._music = new St.BoxLayout({vertical: true, style_class: 'traykit-island-section'});
+        const row = new St.BoxLayout({style_class: 'traykit-island-music'});
+        this._art = new St.Widget({style_class: 'traykit-island-art'});
+        this._artFallback = icon('audio-x-generic-symbolic', 32);
+        this._art.add_child(this._artFallback);
+        const text = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'traykit-island-music-text'});
+        this._title = new St.Label({style_class: 'traykit-island-title'});
+        this._artist = new St.Label({style_class: 'traykit-island-artist'});
+        this._playerName = new St.Label({style_class: 'traykit-island-player'});
+        for (const l of [this._title, this._artist, this._playerName]) {
+            l.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            text.add_child(l);
+        }
+        row.add_child(this._art);
+        row.add_child(text);
+        this._music.add_child(row);
+
+        const progress = new St.BoxLayout({style_class: 'traykit-island-progress'});
+        this._pos = new St.Label({style_class: 'traykit-island-time', text: '0:00'});
+        this._progress = new Level(220);
+        this._len = new St.Label({style_class: 'traykit-island-time', text: '0:00'});
+        progress.add_child(this._pos);
+        progress.add_child(this._progress.actor);
+        progress.add_child(this._len);
+        this._music.add_child(progress);
+
+        const controls = new St.BoxLayout({style_class: 'traykit-island-controls',
+            x_align: Clutter.ActorAlign.CENTER});
+        controls.add_child(roundButton('media-skip-backward-symbolic', 'Previous',
+            () => this._player?.call('Previous')));
+        this._playButton = roundButton('media-playback-start-symbolic', 'Play or pause',
+            () => this._player?.call('PlayPause'), 22);
+        this._playButton.add_style_class_name('big');
+        controls.add_child(this._playButton);
+        controls.add_child(roundButton('media-skip-forward-symbolic', 'Next',
+            () => this._player?.call('Next')));
+        this._music.add_child(controls);
+        card.add_child(this._music);
+        this._noMusic = new St.Label({text: 'Nothing playing', style_class: 'traykit-island-empty'});
+        card.add_child(this._noMusic);
+
+        // Volume
+        const vol = new St.BoxLayout({style_class: 'traykit-island-section traykit-island-volume'});
+        this._volIcon = new St.Button({style_class: 'traykit-island-round small', child: icon('audio-volume-high-symbolic'),
+            accessible_name: 'Mute'});
+        this._volIcon.connect('clicked', () => this._sink?.change_is_muted(!this._sink.is_muted));
+        this._slider = new Slider(0);
+        this._slider.x_expand = true;
+        this._sliderChanging = false;
+        this._slider.connect('notify::value', () => this._onSlider());
+        this._volLabel = new St.Label({style_class: 'traykit-island-vol-label', y_align: Clutter.ActorAlign.CENTER});
+        vol.add_child(this._volIcon);
+        vol.add_child(this._slider);
+        vol.add_child(this._volLabel);
+        card.add_child(vol);
+
+        // Quick toggles
+        const toggles = new St.BoxLayout({style_class: 'traykit-island-toggles'});
+        this._awakeToggle = this._toggle('weather-clear-symbolic', 'Awake', () => this._setAwake());
+        this._micToggle = this._toggle('microphone-sensitivity-muted-symbolic', 'Mic', () => {
+            if (this._source)
+                this._source.change_is_muted(!this._source.is_muted);
+        });
+        this._outputToggle = this._toggle('audio-speakers-symbolic', 'Output', () => this._traykitCall(
+            'NextOutput', null, r => r && this._flash('audio-speakers-symbolic', r.deepUnpack()[0])));
+        this._linkToggle = this._toggle('edit-clear-symbolic', 'Link', () => this._traykitCall(
+            'CleanClipboardLink', null, r => {
+                const removed = r?.deepUnpack()[0];
+                Main.notify('Traykit', removed ? `Removed ${removed}` : 'No tracker in the copied link');
+            }));
+        this._appToggle = this._toggle('utilities-terminal-symbolic', 'Traykit', () => this._openTraykit(''));
+        for (const t of [this._awakeToggle, this._micToggle, this._outputToggle, this._linkToggle, this._appToggle])
+            toggles.add_child(t);
+        card.add_child(toggles);
+
+        // Timers
+        const timers = new St.BoxLayout({style_class: 'traykit-island-section traykit-island-timers'});
+        timers.add_child(icon('alarm-symbolic'));
+        this._timerLabel = new St.Label({text: 'Timer', x_expand: true, y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'traykit-island-timer-label'});
+        timers.add_child(this._timerLabel);
+        for (const minutes of TIMERS) {
+            const b = new St.Button({label: `${minutes}m`, style_class: 'traykit-island-chip', can_focus: true});
+            b.connect('clicked', () => this._startTimer(minutes));
+            timers.add_child(b);
+        }
+        this._timerCancel = new St.Button({style_class: 'traykit-island-chip', child: icon('window-close-symbolic', 14),
+            accessible_name: 'Cancel timer', visible: false});
+        this._timerCancel.connect('clicked', () => this._stopTimer(false));
+        timers.add_child(this._timerCancel);
+        card.add_child(timers);
+
+        // Recent copies (from Traykit)
+        this._copies = new St.BoxLayout({vertical: true, style_class: 'traykit-island-section traykit-island-copies'});
+        card.add_child(this._copies);
+    }
+
+    _toggle(iconName, label, onClick) {
+        const box = new St.BoxLayout({vertical: true});
+        box.add_child(icon(iconName, 18));
+        box.add_child(new St.Label({text: label, style_class: 'traykit-island-toggle-label',
+            x_align: Clutter.ActorAlign.CENTER}));
+        const button = new St.Button({style_class: 'traykit-island-toggle', child: box, can_focus: true,
+            x_expand: true, accessible_name: label});
+        button.connect('clicked', onClick);
+        return button;
+    }
+
+    _onMenuOpen(open) {
+        this._posSource = this._clearTimeout(this._posSource);
+        if (!open)
+            return;
+        this._alertSource = this._clearTimeout(this._alertSource);
+        this._renderPill();
+        this._renderCard();
+        this._updatePosition();
+        this._posSource = this._timeout(1000, () => {
+            this._renderClock();
+            this._updatePosition();
+            return true;
+        });
+        this._loadCopies();
+        this._renderNotifications();
+    }
+
+    _renderClock() {
+        const now = GLib.DateTime.new_now_local();
+        this._clock.text = now.format('%H:%M');
+        this._date.text = now.format('  %A %e %B');
+    }
+
+    _renderCard() {
+        if (this._destroyed)
+            return;
+        this._renderClock();
+        const p = this._player;
+        const hasMusic = Boolean(p?.meta.title);
+        this._music.visible = hasMusic;
+        this._noMusic.visible = !hasMusic;
+        if (hasMusic) {
+            this._title.text = p.meta.title;
+            this._artist.text = p.meta.artist || p.meta.album || '';
+            this._playerName.text = p.identity;
+            this._len.text = formatTime(p.meta.length);
+            this._playButton.child.icon_name = p.playing ? 'media-playback-pause-symbolic'
+                : 'media-playback-start-symbolic';
+        }
+        this._renderVolume();
+        const running = Boolean(this._traykit?.g_name_owner);
+        for (const t of [this._awakeToggle, this._outputToggle, this._linkToggle])
+            t.reactive = running;
+        for (const t of [this._awakeToggle, this._outputToggle, this._linkToggle])
+            t.opacity = running ? 255 : 110;
+        this._setChecked(this._awakeToggle, this._traykitProp('KeepAwake'));
+        this._setChecked(this._micToggle, Boolean(this._source?.is_muted));
+        this._renderTimer();
+    }
+
+    _setChecked(button, on) {
+        if (on)
+            button.add_style_class_name('checked');
+        else
+            button.remove_style_class_name('checked');
+    }
+
+    _updatePosition() {
+        const p = this._player;
+        if (!p?.meta.title)
+            return;
+        p.position(us => {
+            if (us < 0)
+                return;
+            this._pos.text = formatTime(us);
+            this._progress.set(p.meta.length ? us / p.meta.length : 0);
+        });
+    }
+
+    // Music -------------------------------------------------------------------
+    _onPlayer(current, changed) {
+        if (this._destroyed)
+            return;
+        const previous = this._player;
+        const prevTitle = this._lastTitle;
+        this._player = current;
+        this._lastTitle = current?.meta.title ?? '';
+        this._loadArt(current?.meta.artUrl ?? '');
+        if (current && current === changed && current.playing && this._lastTitle && this._lastTitle !== prevTitle &&
+            previous !== undefined)
+            this._flash('emblem-music-symbolic', [current.meta.title, current.meta.artist].filter(Boolean).join(' — '));
+        this._renderPill();
+        if (this.menu.isOpen)
+            this._renderCard();
+    }
+
+    _setArt(uri) {
+        if (this._destroyed)
+            return;
+        this._artUri = uri;
+        const style = uri ? `background-image: url("${uri}");` : '';
+        this._art.style = style;
+        this._pillArt.style = style;
+        this._artFallback.visible = !uri;
+        this._renderPill();
+    }
+
+    _loadArt(url) {
+        if (url === this._artRequested)
+            return;
+        this._artRequested = url;
+        if (!url || url.startsWith('file://')) {
+            this._setArt(url);
+            return;
+        }
+        if (!/^https?:\/\//.test(url)) {
+            this._setArt('');
+            return;
+        }
+        const dir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'traykit-island']);
+        GLib.mkdir_with_parents(dir, 0o700);
+        const path = GLib.build_filenamev([dir, GLib.compute_checksum_for_string(GLib.ChecksumType.SHA1, url, -1)]);
+        const file = Gio.File.new_for_path(path);
+        if (file.query_exists(null)) {
+            this._setArt(file.get_uri());
+            return;
+        }
+        this._setArt('');
+        const message = Soup.Message.new('GET', url);
+        if (!message)
+            return;
+        this._soup.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (session, res) => {
+            try {
+                const bytes = session.send_and_read_finish(res);
+                if (message.get_status() !== Soup.Status.OK || this._artRequested !== url)
+                    return;
+                file.replace_contents(bytes.toArray(), null, false, Gio.FileCreateFlags.PRIVATE, null);
+                this._setArt(file.get_uri());
+            } catch (e) {
+                // No artwork is fine.
+            }
+        });
+    }
+
+    // Volume and microphone ---------------------------------------------------
+    _bindSink() {
+        if (this._destroyed)
+            return;
+        if (this._sink && this._sinkSignals)
+            this._sinkSignals.forEach(id => this._sink.disconnect(id));
+        this._sink = this._mixer.get_default_sink();
+        this._sinkSignals = this._sink ? [
+            this._sink.connect('notify::volume', () => this._onVolume()),
+            this._sink.connect('notify::is-muted', () => this._onVolume()),
+        ] : [];
+        this._renderVolume();
+    }
+
+    _bindSource() {
+        if (this._destroyed)
+            return;
+        if (this._source && this._sourceSignals)
+            this._sourceSignals.forEach(id => this._source.disconnect(id));
+        this._source = this._mixer.get_default_source();
+        this._sourceSignals = this._source ? [
+            this._source.connect('notify::is-muted', () => {
+                this._flash(this._source.is_muted ? 'microphone-disabled-symbolic'
+                    : 'audio-input-microphone-symbolic', this._source.is_muted ? 'Microphone off' : 'Microphone on');
+                this._renderPill();
+                if (this.menu.isOpen)
+                    this._renderCard();
+            }),
+        ] : [];
+    }
+
+    _volumeFraction() {
+        if (!this._sink)
+            return 0;
+        return this._sink.volume / this._mixer.get_vol_max_norm();
+    }
+
+    _volumeIcon() {
+        const f = this._volumeFraction();
+        if (!this._sink || this._sink.is_muted || f <= 0)
+            return 'audio-volume-muted-symbolic';
+        return f < 0.34 ? 'audio-volume-low-symbolic' : f < 0.67 ? 'audio-volume-medium-symbolic'
+            : 'audio-volume-high-symbolic';
+    }
+
+    _renderVolume() {
+        if (this._destroyed)
+            return;
+        const f = this._volumeFraction();
+        this._sliderChanging = true;
+        this._slider.value = Math.min(1, f);
+        this._sliderChanging = false;
+        this._volLabel.text = `${Math.round(f * 100)}%`;
+        this._volIcon.child.icon_name = this._volumeIcon();
+    }
+
+    _onVolume() {
+        if (this._destroyed)
+            return;
+        if (this.menu.isOpen) {
+            this._renderVolume();
+            return;
+        }
+        const f = this._sink?.is_muted ? 0 : this._volumeFraction();
+        this._flash(this._volumeIcon(), `${Math.round(f * 100)}%`, f);
+    }
+
+    _onSlider() {
+        if (this._sliderChanging || !this._sink)
+            return;
+        const max = this._mixer.get_vol_max_norm();
+        this._sink.volume = Math.round(this._slider.value * max);
+        if (this._sink.is_muted && this._slider.value > 0)
+            this._sink.change_is_muted(false);
+        this._sink.push_volume();
+        this._volLabel.text = `${Math.round(this._slider.value * 100)}%`;
+        this._volIcon.child.icon_name = this._volumeIcon();
+    }
+
+    _onScroll(event) {
+        if (!this._sink)
+            return Clutter.EVENT_PROPAGATE;
+        const dir = event.get_scroll_direction();
+        let delta = 0;
+        if (dir === Clutter.ScrollDirection.UP)
+            delta = 0.05;
+        else if (dir === Clutter.ScrollDirection.DOWN)
+            delta = -0.05;
+        else if (dir === Clutter.ScrollDirection.SMOOTH)
+            delta = -event.get_scroll_delta()[1] * 0.05;
+        if (!delta)
+            return Clutter.EVENT_PROPAGATE;
+        const max = this._mixer.get_vol_max_norm();
+        const value = Math.max(0, Math.min(1, this._volumeFraction() + delta));
+        this._sink.volume = Math.round(value * max);
+        this._sink.push_volume();
+        return Clutter.EVENT_STOP;
+    }
+
+    // Battery -----------------------------------------------------------------
+    _watchBattery() {
+        Gio.DBusProxy.new_for_bus(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, null, 'org.freedesktop.UPower',
+            '/org/freedesktop/UPower/devices/DisplayDevice', 'org.freedesktop.UPower.Device', null, (_o, res) => {
+                try {
+                    this._upower = Gio.DBusProxy.new_for_bus_finish(res);
+                } catch (e) {
+                    return;
+                }
+                this._connect(this._upower, 'g-properties-changed', () => this._onBattery(true));
+                this._onBattery(false);
+            });
+    }
+
+    _onBattery(announce) {
+        if (this._destroyed)
+            return;
+        const get = name => this._upower.get_cached_property(name)?.unpack();
+        if (!get('IsPresent')) {
+            this._battery.text = '';
+            return;
+        }
+        const pct = Math.round(get('Percentage') ?? 0);
+        const state = get('State');           // 1 charging, 2 discharging, 4 full
+        const charging = state === 1 || state === 4;
+        this._battery.text = `${charging ? '⚡ ' : ''}${pct}%`;
+        if (announce && this._lastCharging !== undefined && charging !== this._lastCharging) {
+            this._flash(charging ? 'battery-full-charging-symbolic' : 'battery-good-symbolic',
+                `${pct}% ${charging ? 'charging' : 'on battery'}`, pct / 100);
+        }
+        this._lastCharging = charging;
+    }
+
+    // Timers ------------------------------------------------------------------
+    _startTimer(minutes) {
+        this._timerEnd = GLib.get_monotonic_time() + minutes * 60 * 1e6;
+        this._timerSource = this._clearTimeout(this._timerSource);
+        this._timerSource = this._timeout(1000, () => {
+            if (GLib.get_monotonic_time() >= this._timerEnd) {
+                this._stopTimer(true);
+                return false;
+            }
+            this._renderPill();
+            if (this.menu.isOpen)
+                this._renderTimer();
+            return true;
+        });
+        this._renderTimer();
+        this._renderPill();
+        this.menu.close();
+    }
+
+    _stopTimer(finished) {
+        this._timerEnd = 0;
+        this._timerSource = this._clearTimeout(this._timerSource);
+        this._renderTimer();
+        this._renderPill();
+        if (finished) {
+            this._flash('alarm-symbolic', 'Time is up');
+            Main.notify('Traykit Island', 'Your timer is done');
+            global.display.get_sound_player().play_from_theme('complete', 'Timer finished', null);
+        }
+    }
+
+    _renderTimer() {
+        if (this._destroyed)
+            return;
+        const left = this._timerEnd ? this._timerEnd - GLib.get_monotonic_time() : 0;
+        this._timerLabel.text = left > 0 ? `Timer · ${formatTime(left)}` : 'Timer';
+        this._timerCancel.visible = left > 0;
+    }
+
+    // Traykit -----------------------------------------------------------------
+    _watchTraykit() {
+        Gio.DBusProxy.new_for_bus(Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_AUTO_START, null, TRAYKIT_NAME,
+            TRAYKIT_PATH, TRAYKIT_IFACE, null, (_o, res) => {
+                try {
+                    this._traykit = Gio.DBusProxy.new_for_bus_finish(res);
+                } catch (e) {
+                    return;
+                }
+                this._connect(this._traykit, 'g-properties-changed', (_p, changed) => {
+                    const values = changed.deepUnpack();
+                    if ('KeepAwake' in values)
+                        this._flash('weather-clear-symbolic', values.KeepAwake.unpack() ? 'Keep awake on' : 'Keep awake off');
+                    this._renderPill();
+                    if (this.menu.isOpen)
+                        this._renderCard();
+                });
+                this._connect(this._traykit, 'notify::g-name-owner', () => {
+                    this._renderPill();
+                    if (this.menu.isOpen)
+                        this._renderCard();
+                });
+                this._renderPill();
+            });
+    }
+
+    _traykitProp(name) {
+        if (!this._traykit?.g_name_owner)
+            return false;
+        return Boolean(this._traykit.get_cached_property(name)?.unpack());
+    }
+
+    _traykitCall(method, params, callback = null) {
+        if (!this._traykit?.g_name_owner) {
+            this._openTraykit('');
+            return;
+        }
+        this._traykit.call(method, params, Gio.DBusCallFlags.NONE, 5000, null, (p, res) => {
+            let result = null;
+            try {
+                result = p.call_finish(res);
+            } catch (e) {
+                Main.notify('Traykit', e.message);
+            }
+            callback?.(result);
+        });
+    }
+
+    _setAwake() {
+        this._traykitCall('SetKeepAwake', new GLib.Variant('(b)', [!this._traykitProp('KeepAwake')]));
+    }
+
+    _openTraykit(page) {
+        this.menu.close();
+        if (this._traykit?.g_name_owner) {
+            this._traykitCall('OpenWindow', new GLib.Variant('(s)', [page]));
+            return;
+        }
+        try {
+            GLib.spawn_command_line_async('traykit');
+        } catch (e) {
+            Main.notify('Traykit Island', 'Install the Traykit app for keep awake, outputs and clipboard history.');
+        }
+    }
+
+    _loadCopies() {
+        this._copies.destroy_all_children();
+        this._copies.visible = false;
+        if (!this._traykit?.g_name_owner)
+            return;
+        this._traykit.call('RecentCopies', new GLib.Variant('(i)', [3]), Gio.DBusCallFlags.NONE, 2000, null,
+            (p, res) => {
+                let texts = [];
+                try {
+                    [texts] = p.call_finish(res).deepUnpack();
+                } catch (e) {
+                    return;
+                }
+                this._copies.destroy_all_children();
+                this._copies.visible = texts.length > 0;
+                if (!texts.length)
+                    return;
+                this._copies.add_child(new St.Label({text: 'Recent copies', style_class: 'traykit-island-heading'}));
+                for (const t of texts) {
+                    const label = new St.Label({text: t.replace(/\s+/g, ' ').slice(0, 80)});
+                    label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+                    const b = new St.Button({child: label, style_class: 'traykit-island-copy', x_expand: true,
+                        can_focus: true});
+                    b.connect('clicked', () => {
+                        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, t);
+                        this.menu.close();
+                        this._flash('edit-copy-symbolic', 'Copied');
+                    });
+                    this._copies.add_child(b);
+                }
+            });
+    }
+
+    // Notifications -------------------------------------------------------------
+    /** A message sent over D-Bus: show it in the pill, keep it in the card. */
+    postMessage(app, title, body, kind) {
+        if (this._destroyed)
+            return;
+        const iconName = KIND_ICONS[kind] ?? KIND_ICONS.info;
+        app = app || 'Claude';
+        title = title || app;
+        this._flash(iconName, title, null, MESSAGE_MS);
+        let source = this._messageSources.get(app);
+        if (!source) {
+            source = new MessageTray.Source({title: app, iconName});
+            source.connect('destroy', () => this._messageSources?.delete(app));
+            Main.messageTray.add(source);
+            this._messageSources.set(app, source);
+        }
+        // Low urgency: the island shows it, GNOME does not add a banner on top.
+        const notification = new MessageTray.Notification({source, title, body,
+            gicon: new Gio.ThemedIcon({name: iconName}), urgency: MessageTray.Urgency.LOW});
+        source.addNotification(notification);
+    }
+
+    _watchNotifications() {
+        this._messageSources = new Map();
+        const tray = Main.messageTray;
+        this._sourceIds = new Map();
+        const watch = source => {
+            if (this._sourceIds.has(source))
+                return;
+            const changed = () => this._onNotificationsChanged();
+            this._sourceIds.set(source, [
+                source.connect('notification-added', changed),
+                source.connect('notification-removed', changed),
+            ]);
+        };
+        const unwatch = source => {
+            this._sourceIds.get(source)?.forEach(id => source.disconnect(id));
+            this._sourceIds.delete(source);
+            this._onNotificationsChanged();
+        };
+        tray.getSources().forEach(watch);
+        this._connect(tray, 'source-added', (_t, source) => watch(source));
+        this._connect(tray, 'source-removed', (_t, source) => unwatch(source));
+    }
+
+    _notifications() {
+        const list = [];
+        for (const source of Main.messageTray.getSources()) {
+            for (const n of source.notifications)
+                list.push(n);
+        }
+        const time = n => n.datetime?.to_unix() ?? 0;
+        return list.sort((a, b) => time(b) - time(a));
+    }
+
+    _onNotificationsChanged() {
+        if (this._destroyed)
+            return;
+        if (this.menu.isOpen)
+            this._renderNotifications();
+    }
+
+    _renderNotifications() {
+        if (this._destroyed)
+            return;
+        const all = this._notifications();
+        this._notifs.destroy_all_children();
+        this._notifs.visible = all.length > 0;
+        if (!all.length)
+            return;
+        const head = new St.BoxLayout();
+        head.add_child(new St.Label({text: 'Notifications', style_class: 'traykit-island-heading',
+            x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
+        const clear = new St.Button({label: 'Clear', style_class: 'traykit-island-chip', can_focus: true});
+        clear.connect('clicked', () => {
+            for (const n of this._notifications()) {
+                if (!n.resident)
+                    n.destroy();
+            }
+        });
+        head.add_child(clear);
+        this._notifs.add_child(head);
+        const shown = all.slice(0, NOTIFICATIONS_SHOWN);
+        for (const n of shown) {
+            n.acknowledged = true;
+            this._notifs.add_child(this._notificationRow(n));
+        }
+        if (all.length > shown.length) {
+            this._notifs.add_child(new St.Label({text: `${all.length - shown.length} more`,
+                style_class: 'traykit-island-more'}));
+        }
+    }
+
+    _notificationRow(n) {
+        const row = new St.BoxLayout({style_class: 'traykit-island-notif', x_expand: true});
+        const gicon = n.gicon ?? n.source?.icon;
+        row.add_child(new St.Icon({gicon, icon_size: 24, style_class: 'traykit-island-notif-icon',
+            y_align: Clutter.ActorAlign.START, fallback_icon_name: 'dialog-information-symbolic'}));
+        const text = new St.BoxLayout({vertical: true, x_expand: true});
+        const top = new St.BoxLayout();
+        const title = new St.Label({text: n.title || n.source?.title || '',
+            style_class: 'traykit-island-notif-title', x_expand: true});
+        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        top.add_child(title);
+        top.add_child(new St.Label({text: ago(n.datetime), style_class: 'traykit-island-notif-time'}));
+        text.add_child(top);
+        const body = plain(n.body ?? '', n.useBodyMarkup);
+        if (body) {
+            const label = new St.Label({text: body, style_class: 'traykit-island-notif-body'});
+            label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            label.clutter_text.line_wrap = true;
+            label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+            text.add_child(label);
+        }
+        row.add_child(text);
+
+        const open = new St.Button({child: row, style_class: 'traykit-island-notif-button', x_expand: true,
+            can_focus: true});
+        open.connect('clicked', () => {
+            this.menu.close();
+            n.activate();
+        });
+        const close = new St.Button({style_class: 'traykit-island-round small', child: icon('window-close-symbolic', 12),
+            can_focus: true, accessible_name: 'Dismiss', y_align: Clutter.ActorAlign.START});
+        close.connect('clicked', () => n.destroy());
+        const line = new St.BoxLayout({x_expand: true});
+        line.add_child(open);
+        line.add_child(close);
+        return line;
+    }
+
+    _cleanup() {
+        if (this._destroyed)
+            return;
+        this._destroyed = true;
+        this._sourceIds?.forEach((ids, source) => ids.forEach(id => source.disconnect(id)));
+        this._sourceIds = null;
+        for (const id of this._sources)
+            GLib.source_remove(id);
+        this._sources.clear();
+        for (const [obj, id] of this._signals) {
+            try {
+                obj.disconnect(id);
+            } catch (e) {
+                // already gone
+            }
+        }
+        this._signals = [];
+        this._sinkSignals?.forEach(id => this._sink?.disconnect(id));
+        this._sourceSignals?.forEach(id => this._source?.disconnect(id));
+        this._mpris?.destroy();
+        this._mpris = null;
+        this._soup?.abort();
+    }
+});
+
+/** What extension.js drives: put the island in the top bar and take it out. */
+export class Island {
+    constructor(extension, modules) {
+        this._ext = extension;
+        this._modules = modules;
+    }
+
+    enable() {
+        this._button = new IslandButton(this._ext, this._modules);
+        const dateMenu = Main.panel.statusArea.dateMenu;
+        const clock = dateMenu?.container;
+        const parent = clock?.get_parent();
+        if (parent) {
+            this._clockParent = parent;
+            this._clockIndex = parent.get_children().indexOf(clock);
+            Main.panel.addToStatusArea(this._ext.uuid, this._button, Math.max(this._clockIndex, 0), 'center');
+            parent.remove_child(clock);
+            this._button.adoptClock(clock, dateMenu);
+        } else {
+            Main.panel.addToStatusArea(this._ext.uuid, this._button, 1, 'center');
+        }
+        // Super+V and the clock's shortcut open the island instead of GNOME's menu.
+        this._toggleCalendar = Main.panel.toggleCalendar;
+        Main.panel.toggleCalendar = () => this._button?.menu.toggle();
+
+        this._dbus = Gio.DBusExportedObject.wrapJSObject(ISLAND_XML, {
+            Notify: (app, title, body, kind) => this._button?.postMessage(app, title, body, kind),
+        });
+        this._dbus.export(Gio.DBus.session, ISLAND_PATH);
+        this._nameId = Gio.bus_own_name_on_connection(Gio.DBus.session, ISLAND_NAME,
+            Gio.BusNameOwnerFlags.NONE, null, null);
+    }
+
+    disable() {
+        if (this._nameId) {
+            Gio.bus_unown_name(this._nameId);
+            this._nameId = 0;
+        }
+        this._dbus?.unexport();
+        this._dbus = null;
+        if (this._toggleCalendar) {
+            Main.panel.toggleCalendar = this._toggleCalendar;
+            this._toggleCalendar = null;
+        }
+        // The clock lives inside the pill: put it back first, or it would be
+        // destroyed with the island.
+        const clock = this._button?.releaseClock();
+        if (clock && !clock.get_parent()) {
+            const parent = this._clockParent ?? Main.panel._centerBox;
+            const index = Math.min(this._clockIndex ?? 0, parent.get_n_children());
+            parent.insert_child_at_index(clock, Math.max(index, 0));
+        }
+        this._clockParent = null;
+        this._button?.destroy();
+        this._button = null;
+    }
+}

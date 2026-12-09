@@ -133,6 +133,12 @@ def main(argv: list[str] | None = None) -> int:
     ka.add_argument("--mode", default="idle", choices=["idle", "system", "lid"])
     cu = sub.add_parser("clean-url", help="strip trackers from a link (default: the clipboard)")
     cu.add_argument("url", nargs="?")
+    no = sub.add_parser("notify", help="show a message in the GNOME island (or as a notification)")
+    no.add_argument("title")
+    no.add_argument("body", nargs="?", default="")
+    no.add_argument("--kind", default="info", choices=["info", "done", "question", "warning", "error"])
+    no.add_argument("--app", default="Traykit", help="who the message is from (default: Traykit)")
+    sub.add_parser("mcp", help="MCP server on stdio, so an AI assistant can post to the island")
     args = parser.parse_args(argv)
 
     if args.selftest:
@@ -147,6 +153,17 @@ def main(argv: list[str] | None = None) -> int:
         return _ports(args)
     if args.command == "clean-url":
         return _clean_url(args)
+    if args.command == "notify":
+        from traykit.services import island
+        try:
+            island.send(args.title, args.body, args.kind, args.app)
+        except island.NotifyError as exc:
+            print(f"traykit: {exc}", file=sys.stderr)
+            return 1
+        return 0
+    if args.command == "mcp":
+        from traykit import mcp
+        return mcp.serve()
     if args.command == "keep-awake":
         import os as _os
         _os.execvp("systemd-inhibit", ["systemd-inhibit", "--what=idle:sleep" if args.mode != "idle"

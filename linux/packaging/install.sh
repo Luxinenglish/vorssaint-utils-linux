@@ -80,5 +80,11 @@ if [[ $AUTOSTART == 1 ]]; then
 fi
 echo "Traykit installed in $PREFIX. Start it from the app menu or run: traykit"
 if command -v gnome-shell >/dev/null; then
-  echo "GNOME island: log out and back in once, then run: gnome-extensions enable $ISLAND"
+  # A shell that already runs the island picks up the new code when the
+  # extension is turned off and on; no need to log out.
+  if [[ $PREFIX == "$HOME/.local" ]] && gnome-extensions info "$ISLAND" 2>/dev/null | grep -q "State: ACTIVE"; then
+    gnome-extensions disable "$ISLAND" && gnome-extensions enable "$ISLAND" && echo "GNOME island reloaded."
+  else
+    echo "GNOME island: log out and back in once, then run: gnome-extensions enable $ISLAND"
+  fi
 fi

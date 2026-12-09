@@ -1,9 +1,11 @@
 // Test driver: opens the island in a headless GNOME Shell and saves screenshots
 // into $TRAYKIT_ISLAND_SHOTS, then writes a "result" file.
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const OUT = GLib.getenv('TRAYKIT_ISLAND_SHOTS');
@@ -70,24 +72,83 @@ export default class TestDriver extends Extension {
         const screen = global.stage.width / 2;
         if (Math.abs(middle - screen) > 4)
             throw new Error(`island centred at ${middle}, screen middle is ${screen}`);
-        Main.panel.statusArea.dateMenu.menu.open();
+        // The clock is a label only: no hover, no GNOME menu; its shortcut opens the island.
+        const dateMenu = Main.panel.statusArea.dateMenu;
+        if (dateMenu.reactive || dateMenu.track_hover)
+            throw new Error('the clock still reacts to the pointer');
+        Main.panel.toggleCalendar();
+        await wait(800);
+        if (!island.menu.isOpen || dateMenu.menu.isOpen)
+            throw new Error('the calendar shortcut did not open the island');
+        island.menu.close();
+        await wait(500);
+
+        // A real click on the time opens the island, not GNOME's calendar.
+        const pointer = Clutter.get_default_backend().get_default_seat()
+            .create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+        const [cx, cy] = clock.get_transformed_position();
+        const now = () => GLib.get_monotonic_time();
+        pointer.notify_absolute_motion(now(), cx + clock.width / 2, cy + clock.height / 2);
+        await wait(300);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        await wait(800);
+        if (!island.menu.isOpen || dateMenu.menu.isOpen)
+            throw new Error(`a click on the time: island ${island.menu.isOpen}, calendar ${dateMenu.menu.isOpen}`);
+        island.menu.close();
+        pointer.notify_absolute_motion(now(), 5, 400);
+        await wait(500);
+
+        // A message over D-Bus grows the pill, then shows in the card with
+        // GNOME's own notifications.
+        const backups = new MessageTray.Source({title: 'Backups', iconName: 'drive-harddisk-symbolic'});
+        Main.messageTray.add(backups);
+        backups.addNotification(new MessageTray.Notification({source: backups,
+            title: 'Backup finished', body: 'All 1,204 files are saved.'}));
+        await new Promise((resolve, reject) => Gio.DBus.session.call(
+            'io.github.luxinenglish.TraykitIsland', '/io/github/luxinenglish/TraykitIsland',
+            'io.github.luxinenglish.TraykitIsland', 'Notify',
+            new GLib.Variant('(ssss)', ['Claude', 'Tests pass', 'The island now merges the clock.', 'done']),
+            null, Gio.DBusCallFlags.NONE, 3000, null, (bus, res) => {
+                try {
+                    bus.call_finish(res);
+                    resolve();
+                } catch (e) {
+                    reject(e);
+                }
+            }));
+        await wait(400);
+        await shot('5-message');
+        await wait(4800);
+        island.menu.open();
         await wait(1500);
-        await shot('5-calendar');
-        if (island.menu.isOpen)
-            throw new Error('a click on the clock opened the island too');
-        Main.panel.statusArea.dateMenu.menu.close();
+        await shot('6-notifications');
+        const titles = island._notifications().map(n => n.title);
+        if (!titles.includes('Tests pass') || !titles.includes('Backup finished'))
+            throw new Error(`notifications in the card: ${titles}`);
+        island.menu.close();
         await wait(500);
 
         // Turning the island off gives the clock back to the top bar.
         const uuid = 'traykit-island@luxinenglish.github.io';
+        const before = island.constructor;
         Main.extensionManager.disableExtension(uuid);
         await wait(800);
-        if (clock.get_parent() !== Main.panel._centerBox)
-            throw new Error('the clock did not go back to the top bar');
+        if (clock.get_parent() !== Main.panel._centerBox || !dateMenu.reactive)
+            throw new Error('the clock did not go back to the top bar as it was');
+
+        // A changed island.js runs on the next enable, without a new session.
+        const file = Gio.File.new_for_path(`${Main.extensionManager.lookup(uuid).path}/island.js`);
+        const info = new Gio.FileInfo();
+        info.set_modification_date_time(GLib.DateTime.new_now_utc().add_seconds(5));
+        file.set_attributes_from_info(info, Gio.FileQueryInfoFlags.NONE, null);
         Main.extensionManager.enableExtension(uuid);
-        await wait(800);
-        if (!Main.panel.statusArea[uuid]?._pill.contains(clock))
+        await wait(1500);
+        const again = Main.panel.statusArea[uuid];
+        if (!again?._pill.contains(clock))
             throw new Error('the clock did not come back into the island');
+        if (again.constructor === before)
+            throw new Error('the island did not reload its code');
         write('result', 'OK');
     }
 

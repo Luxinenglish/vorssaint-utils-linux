@@ -28,5 +28,5 @@ def test_island_in_headless_shell(tmp_path):
         pytest.skip("GNOME Shell cannot start in this environment (no logind or system bus)")
     log = (tmp_path / "shell.log").read_text(errors="replace") if (tmp_path / "shell.log").exists() else ""
     assert proc.returncode == 0, proc.stdout + proc.stderr + log[-4000:]
-    for name in ("1-pill", "2-alert", "3-timer", "4-card"):
+    for name in ("1-pill", "2-alert", "3-timer", "4-card", "5-message", "6-notifications"):
         assert (tmp_path / f"{name}.png").stat().st_size > 1000

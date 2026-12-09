@@ -32,15 +32,18 @@ mute, link cleaning, recent copies and snippets.
 
 ## Dynamic island (GNOME)
 
-The macOS notch becomes **Traykit Island**, a GNOME Shell extension that puts a
-black pill in the middle of the top bar:
+The macOS notch becomes **Traykit Island**, a GNOME Shell extension that turns
+the clock in the middle of the top bar into a black pill. A click anywhere on it,
+the time included, opens the island; GNOME's calendar menu no longer opens, and
+its shortcut (Super+V) opens the island too.
 
 - **Compact:** the track playing with its artwork and a live equalizer, a running
   timer, and indicators for keep awake and a muted microphone. Scroll on it to
   change the volume.
 - **Alerts:** it grows for a moment to show the volume, a new track, the charger
   being plugged in or out, a microphone being muted, or a timer that ends.
-- **Expanded (click):** time and battery, the player with artwork, progress and
+- **Expanded (click):** time and battery, your notifications (open one with a
+  click, dismiss it, or clear them all), the player with artwork, progress and
   controls (any MPRIS player: Spotify, Firefox, VLC, Rhythmbox…), the volume
   slider, quick toggles (keep awake, mic, next output, clean link, open Traykit),
   timers of 1 to 25 minutes, and your last three copies.
@@ -48,6 +51,23 @@ black pill in the middle of the top bar:
 Music, volume, microphone, battery and timers work on their own. Keep awake,
 output switching, link cleaning and recent copies need the Traykit app running
 (`traykit tray`); the island talks to it over D-Bus.
+
+**Messages from scripts and AI assistants.** The island takes messages on the
+session bus (`io.github.luxinenglish.TraykitIsland.Notify`): it grows to show the
+title, and the card keeps the message with your notifications. From a terminal:
+
+```sh
+traykit notify "Backup finished" "All files are saved." --kind done
+```
+
+`traykit mcp` is an MCP server with one `notify` tool, so an assistant can tell
+you a long task is done or that it needs you. For Claude Code:
+
+```sh
+claude mcp add --scope user traykit -- traykit mcp
+```
+
+When the island is not running, messages fall back to a desktop notification.
 
 The `.deb` and `install.sh` install the extension. On Wayland, log out and back in
 once so GNOME Shell sees it, then:
@@ -57,7 +77,7 @@ gnome-extensions enable traykit-island@luxinenglish.github.io
 ```
 
 The release also has a `.shell-extension.zip` for `gnome-extensions install`.
-GNOME Shell 45 to 50 are supported. On other desktops, the tray icon covers the
+GNOME Shell 46 to 50 are supported. On other desktops, the tray icon covers the
 same controls.
 
 Not ported (they depend on macOS internals): Dock previews, window snapping, the
@@ -102,6 +122,8 @@ traykit mixer list | set INDEX PERCENT | next-output | mic-mute
 traykit ports
 traykit clean-url [URL] # without URL: cleans the link on the clipboard
 traykit keep-awake [--mode idle|system|lid]
+traykit notify TITLE [BODY] [--kind info|done|question|warning|error]
+traykit mcp             # MCP server on stdio (see the island section)
 traykit --selftest
 ```
 
@@ -127,6 +149,11 @@ pipx run ruff check .
 `tools/island-headless.sh OUTDIR` loads the island in a headless GNOME Shell with
 its own HOME and D-Bus, plays a fake track, and saves screenshots of the pill, an
 alert, a timer and the expanded card (`tests/test_island.py` runs it).
+
+Working on the island needs no new session for each change: `extension.js` is a
+small loader that imports `island.js` and `mpris.js` afresh when they change, so
+`tools/island-reload.sh` copies the extension and turns it off and on. Only a
+change to `extension.js` itself needs a new session.
 
 The GUI test (`tests/test_gui.py`) opens every page and the tray menu with
 `tools/headless.sh`: a virtual GTK Broadway display and a private D-Bus session,

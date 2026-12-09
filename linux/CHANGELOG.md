@@ -6,6 +6,15 @@ and has a dated entry below.
 
 ## [Unreleased]
 
+### Added
+- The island takes in GNOME's clock: one centred pill, and a click anywhere on it opens the island.
+- Notifications in the island's card: open, dismiss or clear them.
+- `traykit notify` and an MCP server (`traykit mcp`) to post messages to the island over D-Bus.
+- `tools/island-reload.sh`: run a changed island without logging out.
+
+### Changed
+- The island needs GNOME Shell 46 or later.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

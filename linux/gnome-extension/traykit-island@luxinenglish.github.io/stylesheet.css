@@ -20,7 +20,7 @@
 .traykit-island-pill-label { font-size: 0.9em; font-weight: 600; max-width: 220px; }
 .traykit-island-pill-art {
   width: 18px; height: 18px; border-radius: 5px;
-  background-size: cover; background-position: center;
+  background-size: cover;
 }
 .traykit-island-pill-indicator { color: #ffd45c; }
 .traykit-island-dot { width: 26px; height: 6px; border-radius: 3px; background-color: #3a3a3e; }
@@ -56,7 +56,7 @@
 .traykit-island-music-text { spacing: 2px; }
 .traykit-island-art {
   width: 72px; height: 72px; border-radius: 14px;
-  background-color: #26262b; background-size: cover; background-position: center;
+  background-color: #26262b; background-size: cover;
 }
 .traykit-island-art StIcon { color: #6c6c74; margin: 20px; }
 .traykit-island-title { font-weight: 800; font-size: 1.1em; }
@@ -112,3 +112,14 @@
   color: #fff;
 }
 .traykit-island-pill.has-clock { padding: 0 8px 0 0; }
+
+/* Notifications in the card */
+.traykit-island-notifs { spacing: 4px; padding: 8px; }
+.traykit-island-notif-button { border-radius: 14px; padding: 6px 8px; text-align: left; }
+.traykit-island-notif-button:hover { background-color: #26262b; }
+.traykit-island-notif { spacing: 10px; }
+.traykit-island-notif-icon { color: #e8e8ec; }
+.traykit-island-notif-title { font-weight: 700; color: #f2f2f2; }
+.traykit-island-notif-time { color: #7a7a82; font-size: 0.8em; padding-left: 8px; }
+.traykit-island-notif-body { color: #b8b8c0; font-size: 0.9em; max-width: 300px; }
+.traykit-island-more { color: #7a7a82; font-size: 0.8em; padding: 2px 8px; }
