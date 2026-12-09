@@ -57,11 +57,22 @@ export default class TestDriver extends Extension {
         await wait(1200);
         await shot('3-timer');
         island.menu.open();
-        await wait(1500);
+        await wait(120);
+        await shot('4-card-opening'); // growing out of the pill
+        await wait(1400);
         await shot('4-card');
-        island.menu.close();
+        if (island.menu.box.scale_y !== 1 || island._cardBox.get_children().some(c => c.visible && c.opacity !== 255))
+            throw new Error('the card did not finish opening');
+        island.menu.close(true);
+        await wait(120);
+        if (!island.menu.isOpen)
+            throw new Error('the card closed at once, without folding back');
+        await shot('4-card-closing');
+        await wait(500);
+        if (island.menu.isOpen)
+            throw new Error('the card did not close after folding back');
         island._stopTimer(false);
-        await wait(800);
+        await wait(300);
 
         // The clock sits inside the pill, and the pill is centred on the screen.
         const clock = Main.panel.statusArea.dateMenu.container;

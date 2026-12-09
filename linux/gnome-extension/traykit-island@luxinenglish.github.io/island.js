@@ -356,6 +356,8 @@ class IslandButton extends PanelMenu.Button {
         const card = new St.BoxLayout({vertical: true, style_class: 'traykit-island-card', x_expand: true});
         item.add_child(card);
         this.menu.addMenuItem(item);
+        this._cardBox = card;
+        this._wrapMenuClose();
 
         // Header: time, date, battery
         const header = new St.BoxLayout({style_class: 'traykit-island-header'});
@@ -499,6 +501,69 @@ class IslandButton extends PanelMenu.Button {
         });
         this._loadCopies();
         this._renderNotifications();
+        this._unfoldCard();
+    }
+
+    // Card motion -------------------------------------------------------------
+    /** The card's frame, folded into the pill: as wide as it, flat, tucked under it. */
+    _cardFolded() {
+        const [, width] = this.menu.box.get_preferred_width(-1);
+        const ratio = Math.max(0.15, Math.min(1, this._pill.width / Math.max(1, width)));
+        return {scale_x: ratio, scale_y: 0.12, translation_y: -Math.round(this.height * 0.6)};
+    }
+
+    /** Open: the card grows out of the pill, then its sections slide in one after another. */
+    _unfoldCard() {
+        const box = this.menu.box;
+        this._cardClosing = false;
+        box.remove_all_transitions();
+        box.set_pivot_point(0.5, 0);
+        box.set({opacity: 0, ...this._cardFolded()});
+        box.ease({opacity: 255, duration: 160, mode: Clutter.AnimationMode.EASE_OUT_QUAD, ...ALWAYS});
+        box.ease({scale_x: 1, scale_y: 1, translation_y: 0, duration: 560,
+            mode: Clutter.AnimationMode.EASE_OUT_EXPO, ...ALWAYS});
+        const sections = this._cardBox.get_children().filter(c => c.visible);
+        sections.forEach((section, i) => {
+            section.remove_all_transitions();
+            section.set({opacity: 0, translation_y: -10});
+            section.ease({opacity: 255, translation_y: 0, delay: 90 + i * 40, duration: 380,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC, ...ALWAYS});
+        });
+        this._bumpPill();
+    }
+
+    /** Close: the sections fade, the card folds back up into the pill, then the menu really closes. */
+    _wrapMenuClose() {
+        const menu = this.menu;
+        const close = menu.close.bind(menu);
+        menu.close = animate => {
+            if (!menu.isOpen || this._destroyed || !animate || !menu.box.mapped) {
+                this._cardClosing = false;
+                close(animate);
+                return;
+            }
+            if (this._cardClosing)
+                return;
+            this._cardClosing = true;
+            const box = menu.box;
+            for (const section of this._cardBox.get_children()) {
+                section.remove_all_transitions();
+                section.ease({opacity: 0, translation_y: -6, duration: 120,
+                    mode: Clutter.AnimationMode.EASE_IN_QUAD, ...ALWAYS});
+            }
+            box.remove_all_transitions();
+            box.ease({opacity: 0, delay: 140, duration: 160, mode: Clutter.AnimationMode.EASE_IN_QUAD, ...ALWAYS});
+            box.ease({...this._cardFolded(), duration: 300, mode: Clutter.AnimationMode.EASE_IN_CUBIC, ...ALWAYS,
+                onComplete: () => {
+                    if (!this._cardClosing)
+                        return; // opened again on the way
+                    this._cardClosing = false;
+                    close(0);
+                    box.set({opacity: 255, scale_x: 1, scale_y: 1, translation_y: 0});
+                    for (const section of this._cardBox.get_children())
+                        section.set({opacity: 255, translation_y: 0});
+                }});
+        };
     }
 
     _renderClock() {
