@@ -115,6 +115,59 @@ def selftest() -> int:
     return 1 if failures else 0
 
 
+def _reload_running_app() -> bool:
+    try:
+        from gi.repository import Gio
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync("io.github.luxinenglish.Traykit", "/io/github/luxinenglish/Traykit",
+                      "io.github.luxinenglish.Traykit.Island", "ReloadSettings", None, None,
+                      Gio.DBusCallFlags.NO_AUTO_START, 3000, None)
+        return True
+    except Exception:  # noqa: BLE001 - not running, or no D-Bus: the next start reads the file
+        return False
+
+
+def _discord(args, parser) -> int:
+    from traykit.core.settings import Settings
+    from traykit.services import discord
+    s = Settings()
+    action, value = args.action, (args.value or "").strip()
+    needs_id = action in ("client", "add-user", "add-server", "remove")
+    if needs_id and not discord.valid_id(value):
+        parser.error(f"discord {action} needs an ID (a long number)")
+    if action == "status":
+        print(f"feature installed: {'yes' if s.is_installed('discord') else 'no'}")
+        print(f"client ID: {s.get('discord.client_id') or '(not set)'}")
+        print(f"redirect URI: {s.get('discord.redirect_uri') or '(none)'}")
+        print(f"authorized: {'yes' if discord.token_path().exists() else 'not yet'}")
+        print(f"other Discord notifications: {'shown' if s.get('discord.show_others') else 'hidden'}")
+        print("people:", ", ".join(s.get("discord.users") or []) or "(none)")
+        print("servers:", ", ".join(s.get("discord.guilds") or []) or "(none)")
+        return 0
+    if action == "client":
+        if value != s.get("discord.client_id"):
+            discord.forget_token()
+        s.set("discord.client_id", value)
+        s.install("discord")
+    elif action == "redirect":
+        s.set("discord.redirect_uri", value)
+    elif action in ("add-user", "add-server"):
+        key = "discord.users" if action == "add-user" else "discord.guilds"
+        ids = list(s.get(key) or [])
+        if value not in ids:
+            s.set(key, ids + [value])
+    elif action == "remove":
+        for key in ("discord.users", "discord.guilds"):
+            s.set(key, [i for i in s.get(key) or [] if i != value])
+    elif action in ("show-others", "hide-others"):
+        s.set("discord.show_others", action == "show-others")
+    elif action == "forget":
+        discord.forget_token()
+    print("saved" + (" (Traykit reloaded)" if _reload_running_app() else
+                     " (start Traykit, `traykit tray`, to use it)"))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="traykit", description=f"{APP_NAME} Linux utilities")
     parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
@@ -139,6 +192,10 @@ def main(argv: list[str] | None = None) -> int:
     no.add_argument("--kind", default="info", choices=["info", "done", "question", "warning", "error"])
     no.add_argument("--app", default="Traykit", help="who the message is from (default: Traykit)")
     sub.add_parser("mcp", help="MCP server on stdio, so an AI assistant can post to the island")
+    dc = sub.add_parser("discord", help="Discord filter: people and servers whose messages reach the island")
+    dc.add_argument("action", choices=["status", "client", "redirect", "add-user", "add-server", "remove",
+                                       "show-others", "hide-others", "forget"])
+    dc.add_argument("value", nargs="?")
     args = parser.parse_args(argv)
 
     if args.selftest:
@@ -164,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "mcp":
         from traykit import mcp
         return mcp.serve()
+    if args.command == "discord":
+        return _discord(args, parser)
     if args.command == "keep-awake":
         import os as _os
         _os.execvp("systemd-inhibit", ["systemd-inhibit", "--what=idle:sleep" if args.mode != "idle"

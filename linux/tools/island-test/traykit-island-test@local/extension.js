@@ -137,6 +137,34 @@ export default class TestDriver extends Extension {
         if (island._bubble.y < island.get_transformed_position()[1] + island.height)
             throw new Error('the message bubble is not under the pill');
         await wait(4800);
+
+        // Post: a message with a picture and a link (what the Discord filter sends).
+        const picture = GLib.getenv('TRAYKIT_ISLAND_PICTURE');
+        await new Promise((resolve, reject) => Gio.DBus.session.call(
+            'io.github.luxinenglish.TraykitIsland', '/io/github/luxinenglish/TraykitIsland',
+            'io.github.luxinenglish.TraykitIsland', 'Post',
+            new GLib.Variant('(a{sv})', [{
+                app: new GLib.Variant('s', 'Discord'),
+                title: new GLib.Variant('s', 'Dr.TableBasse'),
+                body: new GLib.Variant('s', 'on lance la partie ?'),
+                icon: new GLib.Variant('s', picture ?? ''),
+                uri: new GLib.Variant('s', 'discord://-/channels/@me/1'),
+            }]), null, Gio.DBusCallFlags.NONE, 3000, null, (bus, res) => {
+                try {
+                    bus.call_finish(res);
+                    resolve();
+                } catch (e) {
+                    reject(e);
+                }
+            }));
+        await wait(600);
+        await shot('5b-post');
+        if (island._bubbleTitle.text !== 'Dr.TableBasse' || !island._bubbleAction)
+            throw new Error('Post did not show its message with a link');
+        if (picture && !island._bubbleIcon.gicon?.get_file)
+            throw new Error('Post did not show its picture');
+        island._hideBubble(true);
+        await wait(300);
         island.menu.open();
         await wait(1500);
         await shot('6-notifications');

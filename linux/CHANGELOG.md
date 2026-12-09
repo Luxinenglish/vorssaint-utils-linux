@@ -11,6 +11,8 @@ and has a dated entry below.
 - Notifications in the island's card: open, dismiss or clear them.
 - `traykit notify` and an MCP server (`traykit mcp`) to post messages to the island over D-Bus.
 - `tools/island-reload.sh`: run a changed island without logging out.
+- App notifications drop down in the island's bubble; GNOME's banners stay off while it runs.
+- Discord filter: messages from chosen people and servers (by ID) reach the island, through Discord's local RPC.
 
 ### Changed
 - The island needs GNOME Shell 46 or later.

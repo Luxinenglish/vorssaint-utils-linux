@@ -18,6 +18,7 @@ cp -r gnome-extension/traykit-island@luxinenglish.github.io "$XDG_DATA_HOME/gnom
 cp -r "tools/island-test/traykit-island-test@local" "$XDG_DATA_HOME/gnome-shell/extensions/"
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 export TRAYKIT_ISLAND_SHOTS="$OUT" GSETTINGS_BACKEND=keyfile
+export TRAYKIT_ISLAND_PICTURE="$PWD/src/traykit/data/io.github.luxinenglish.Traykit.svg"
 
 cat > "$SANDBOX/inner.sh" <<'INNER'
 set -u

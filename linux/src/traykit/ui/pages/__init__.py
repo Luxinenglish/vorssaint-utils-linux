@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from traykit.ui.pages.cleaner import CleanerPage
 from traykit.ui.pages.clipboard import ClipboardPage
+from traykit.ui.pages.discord import DiscordPage
 from traykit.ui.pages.features import FeaturesPage
 from traykit.ui.pages.keepawake import KeepAwakePage
 from traykit.ui.pages.mixer import MixerPage
@@ -24,6 +25,7 @@ PAGES = {
     "processes": ProcessesPage,
     "cleaner": CleanerPage,
     "urlcleaner": UrlCleanerPage,
+    "discord": DiscordPage,
 }
 
 __all__ = ["PAGES", "FeaturesPage"]

@@ -197,6 +197,7 @@ class TraykitApp(Adw.Application):
             self.tray = None
         self._update_tray()
         self._sync_watcher()
+        self._sync_discord()
         connection = self.get_dbus_connection()
         if connection is not None:
             self.island = IslandService(self)
@@ -217,6 +218,8 @@ class TraykitApp(Adw.Application):
             self.ctx.keepawake.stop()
         if self.watcher:
             self.watcher.stop()
+        if self.ctx and self.ctx.discord:
+            self.ctx.discord.stop()
         if self.tray:
             self.tray.stop()
         Adw.Application.do_shutdown(self)
@@ -235,6 +238,29 @@ class TraykitApp(Adw.Application):
         elif not want and self.watcher is not None:
             self.watcher.stop()
             self.watcher = None
+
+    def _sync_discord(self) -> None:
+        """Run the Discord connector while the feature is installed and has a client ID."""
+        from traykit.services import discord
+        s = self.ctx.settings
+        want = s.is_installed("discord") and discord.valid_id(str(s.get("discord.client_id") or ""))
+        if self.ctx.discord is None:
+            self.ctx.discord = discord.Connector(
+                s, lambda m, icon: GLib.idle_add(self._on_discord, m, icon),
+                lambda state: GLib.idle_add(self.ctx.notify, "discord"))
+        if want and not self.ctx.discord.running:
+            self.ctx.discord.start()
+        elif not want and self.ctx.discord.running:
+            self.ctx.discord.stop()
+
+    def _on_discord(self, message, icon: str) -> bool:
+        from traykit.services import island
+        try:
+            island.post(message.title or message.author or "Discord", message.body, "info", "Discord",
+                        icon, message.uri)
+        except island.NotifyError as exc:
+            print(f"traykit: discord message not shown: {exc}", file=sys.stderr)
+        return False
 
     def _on_copy(self, text: str) -> bool:
         s = self.ctx.settings
@@ -256,6 +282,8 @@ class TraykitApp(Adw.Application):
             self._update_tray()
         if what == "features":
             self._sync_watcher()
+        if what in ("features", "discord-settings"):
+            self._sync_discord()
 
     # Tray menu -------------------------------------------------------
     def _update_tray(self) -> None:

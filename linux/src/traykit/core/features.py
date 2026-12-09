@@ -34,6 +34,8 @@ CATALOG: tuple[Feature, ...] = (
             "user-trash-symbolic"),
     Feature("urlcleaner", "URL cleaner", "Strip tracking parameters from copied links.",
             "edit-clear-symbolic"),
+    Feature("discord", "Discord filter", "Only the Discord messages from the people and servers you pick, "
+            "in the island.", "user-available-symbolic"),
 )
 
 BY_KEY = {f.key: f for f in CATALOG}

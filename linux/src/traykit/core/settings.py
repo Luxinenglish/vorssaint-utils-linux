@@ -21,6 +21,7 @@ DEFAULTS: dict[str, Any] = {
     "keepawake": {"mode": "idle"},
     "urlcleaner": {"global": "", "sites": "", "disabled": ""},
     "mixer": {"boost_limit": 150},
+    "discord": {"client_id": "", "redirect_uri": "", "users": [], "guilds": [], "show_others": False},
 }
 
 
@@ -37,6 +38,10 @@ def _merge(base: dict, override: dict) -> dict:
 class Settings:
     def __init__(self, path: Path | None = None):
         self.path = path or paths.config_dir() / "settings.json"
+        self.reload()
+
+    def reload(self) -> None:
+        """Read the file again (another process, such as the CLI, changed it)."""
         stored = storage.read_json(self.path, {})
         self.data = _merge(DEFAULTS, stored if isinstance(stored, dict) else {})
         self.data["installed"] = features.normalize(self.data.get("installed", []))

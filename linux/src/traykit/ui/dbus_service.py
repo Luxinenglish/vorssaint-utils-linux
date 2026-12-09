@@ -22,6 +22,7 @@ XML = f"""
     <property name="KeepAwake" type="b" access="read"/>
     <property name="MicMuted" type="b" access="read"/>
     <property name="Features" type="as" access="read"/>
+    <property name="DiscordFilter" type="b" access="read"/>
     <method name="SetKeepAwake"><arg type="b" direction="in"/></method>
     <method name="ToggleMicMute"><arg type="b" direction="out"/></method>
     <method name="NextOutput"><arg type="s" direction="out"/></method>
@@ -31,6 +32,7 @@ XML = f"""
     <method name="CopyRecent"><arg type="i" direction="in"/></method>
     <method name="CleanClipboardLink"><arg type="s" direction="out"/></method>
     <method name="OpenWindow"><arg type="s" direction="in" name="page"/></method>
+    <method name="ReloadSettings"/>
     <signal name="Changed"><arg type="s" name="what"/></signal>
   </interface>
 </node>
@@ -61,7 +63,8 @@ class IslandService:
             return
         changed = {"KeepAwake": GLib.Variant("b", self.ctx.keepawake.active),
                    "MicMuted": GLib.Variant("b", self._mic_muted),
-                   "Features": GLib.Variant("as", self.ctx.settings.data["installed"])}
+                   "Features": GLib.Variant("as", self.ctx.settings.data["installed"]),
+                   "DiscordFilter": GLib.Variant("b", self._discord_filter())}
         self._conn.emit_signal(None, OBJECT_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
                                GLib.Variant("(sa{sv}as)", (INTERFACE, changed, [])))
         self._conn.emit_signal(None, OBJECT_PATH, INTERFACE, "Changed", GLib.Variant("(s)", (what,)))
@@ -73,7 +76,14 @@ class IslandService:
             return GLib.Variant("b", self._mic_muted)
         if prop == "Features":
             return GLib.Variant("as", self.ctx.settings.data["installed"])
+        if prop == "DiscordFilter":
+            return GLib.Variant("b", self._discord_filter())
         return None
+
+    def _discord_filter(self) -> bool:
+        """True while Traykit forwards the chosen Discord messages and hides the others."""
+        d = self.ctx.discord
+        return bool(d and d.connected and not self.ctx.settings.get("discord.show_others"))
 
     def _call(self, _c, _s, _p, _i, method, params, inv):
         ctx = self.ctx
@@ -109,6 +119,11 @@ class IslandService:
             elif method == "OpenWindow":
                 (page,) = params.unpack()
                 GLib.idle_add(lambda: self.app.open_window(page or None) and False)
+                inv.return_value(None)
+            elif method == "ReloadSettings":
+                ctx.settings.reload()
+                ctx.notify("features")
+                ctx.notify("discord-settings")
                 inv.return_value(None)
             else:
                 inv.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)

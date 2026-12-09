@@ -69,6 +69,24 @@ claude mcp add --scope user traykit -- traykit mcp
 
 When the island is not running, messages fall back to a desktop notification.
 
+**Discord filter.** Only the messages of the people and servers you pick, by
+their IDs, with their avatar; a click opens the conversation. It uses Discord's
+local RPC with your own application: create one at
+discord.com/developers/applications, add a redirect such as `http://localhost/`
+under OAuth2, then set it up in Traykit's Discord page or from a terminal:
+
+```sh
+traykit discord client CLIENT_ID
+traykit discord redirect http://localhost/
+traykit discord add-user USER_ID      # Developer Mode, right-click, Copy ID
+traykit discord add-server SERVER_ID
+traykit tray                          # Discord asks once to approve the app
+```
+
+While it runs, Discord's own notifications stay out of the island (`traykit
+discord show-others` lets them in). The token is kept in
+`~/.local/share/traykit/discord-token.json`, readable only by you.
+
 The `.deb` and `install.sh` install the extension. On Wayland, log out and back in
 once so GNOME Shell sees it, then:
 
@@ -124,6 +142,7 @@ traykit clean-url [URL] # without URL: cleans the link on the clipboard
 traykit keep-awake [--mode idle|system|lid]
 traykit notify TITLE [BODY] [--kind info|done|question|warning|error]
 traykit mcp             # MCP server on stdio (see the island section)
+traykit discord status | client ID | redirect URI | add-user ID | add-server ID | remove ID
 traykit --selftest
 ```
 
@@ -132,7 +151,9 @@ keyboard shortcuts in your desktop settings.
 
 ## Privacy
 
-No network access, no account, no telemetry. Settings live in
+No account, no telemetry, and no network access, except for the optional
+Discord filter: it talks to discord.com to get and refresh its token and fetches
+avatars from Discord's CDN (messages come from the local Discord app). Settings live in
 `~/.config/traykit/settings.json`, the clipboard history and snippets in
 `~/.local/share/traykit/`, all readable only by you (mode 0600).
 

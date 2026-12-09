@@ -20,6 +20,7 @@ class Context:
         self.mixer = mixer.Mixer(boost_limit=self.settings.get("mixer.boost_limit"))
         self.toast: Callable[[str], None] = print
         self.listeners: list[Callable[[str], None]] = []
+        self.discord = None  # services.discord.Connector, set by the app
 
     def notify(self, what: str) -> None:
         """Tell the window and tray that `what` changed (clipboard, keepawake, features...)."""

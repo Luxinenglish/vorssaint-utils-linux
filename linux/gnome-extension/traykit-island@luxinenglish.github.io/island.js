@@ -49,6 +49,10 @@ const ISLAND_XML = `<node>
       <arg type="s" name="body" direction="in"/>
       <arg type="s" name="kind" direction="in"/>
     </method>
+    <!-- app, title, body, kind; icon: a local picture file; uri: opened on click -->
+    <method name="Post">
+      <arg type="a{sv}" name="fields" direction="in"/>
+    </method>
   </interface>
 </node>`;
 const KIND_ICONS = {
@@ -963,13 +967,16 @@ class IslandButton extends PanelMenu.Button {
     }
 
     /** A message sent over D-Bus: drop it under the pill, keep it in the card. */
-    postMessage(app, title, body, kind) {
+    postMessage(app, title, body, kind, {icon = '', uri = ''} = {}) {
         if (this._destroyed)
             return;
         const iconName = KIND_ICONS[kind] ?? KIND_ICONS.info;
         app = app || 'Claude';
         title = title || app;
-        this._showBubble(iconName, title, body, kind);
+        const picture = icon && GLib.path_is_absolute(icon) && GLib.file_test(icon, GLib.FileTest.EXISTS)
+            ? new Gio.FileIcon({file: Gio.File.new_for_path(icon)}) : null;
+        const open = uri ? () => this._launchUri(uri) : null;
+        this._showBubble(iconName, title, body, picture ? 'app' : kind, {gicon: picture, onClick: open});
         let source = this._messageSources.get(app);
         if (!source) {
             source = new MessageTray.Source({title: app, iconName});
@@ -979,8 +986,27 @@ class IslandButton extends PanelMenu.Button {
         }
         // Low urgency: the island shows it, GNOME does not add a banner on top.
         const notification = new MessageTray.Notification({source, title, body,
-            gicon: new Gio.ThemedIcon({name: iconName}), urgency: MessageTray.Urgency.LOW});
+            gicon: picture ?? new Gio.ThemedIcon({name: iconName}), urgency: MessageTray.Urgency.LOW});
+        if (open)
+            notification.connect('activated', open);
         source.addNotification(notification);
+    }
+
+    _launchUri(uri) {
+        try {
+            Gio.AppInfo.launch_default_for_uri(uri, global.create_app_launch_context(0, -1));
+        } catch (e) {
+            logError(e, 'Traykit island: cannot open the link');
+        }
+    }
+
+    /** Traykit filters Discord itself: its own notifications stay out of the bubble. */
+    _isFilteredDiscord(n) {
+        if (!this._traykitProp('DiscordFilter'))
+            return false;
+        const name = `${n.source?.title ?? ''} ${n.source?.app?.get_id?.() ?? ''}`.toLowerCase();
+        const ours = [...(this._messageSources?.values() ?? [])].includes(n.source);
+        return name.includes('discord') && !ours;
     }
 
     _watchNotifications() {
@@ -1011,6 +1037,8 @@ class IslandButton extends PanelMenu.Button {
     _onBanner(n) {
         if (this._destroyed || n.acknowledged || n.urgency === MessageTray.Urgency.LOW)
             return;
+        if (this._isFilteredDiscord(n))
+            return;
         // Same rules as GNOME: the app's settings and Do Not Disturb.
         if (!n.source?.policy?.showBanners && n.urgency !== MessageTray.Urgency.CRITICAL)
             return;
@@ -1024,8 +1052,10 @@ class IslandButton extends PanelMenu.Button {
     _notifications() {
         const list = [];
         for (const source of Main.messageTray.getSources()) {
-            for (const n of source.notifications)
-                list.push(n);
+            for (const n of source.notifications) {
+                if (!this._isFilteredDiscord(n))
+                    list.push(n);
+            }
         }
         const time = n => n.datetime?.to_unix() ?? 0;
         return list.sort((a, b) => time(b) - time(a));
@@ -1176,6 +1206,11 @@ export class Island {
 
         this._dbus = Gio.DBusExportedObject.wrapJSObject(ISLAND_XML, {
             Notify: (app, title, body, kind) => this._button?.postMessage(app, title, body, kind),
+            Post: fields => {
+                const get = key => String(fields[key]?.deepUnpack?.() ?? fields[key] ?? '');
+                this._button?.postMessage(get('app'), get('title'), get('body'), get('kind'),
+                    {icon: get('icon'), uri: get('uri')});
+            },
         });
         this._dbus.export(Gio.DBus.session, ISLAND_PATH);
         this._nameId = Gio.bus_own_name_on_connection(Gio.DBus.session, ISLAND_NAME,
